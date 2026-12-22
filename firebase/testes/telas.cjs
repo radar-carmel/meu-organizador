@@ -1,0 +1,134 @@
+// Usa o painel de verdade no navegador, contra o emulador, com dados fictícios.
+const { chromium } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert/strict');
+const RAIZ = path.resolve(__dirname, '../../faltas'), FOTOS = process.env.FOTOS;
+const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const srv = http.createServer((q, r) => {
+  const f = path.join(RAIZ, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
+  fs.readFile(f, (e, d) => e ? r.writeHead(404).end() : r.writeHead(200, { 'content-type': TIPOS[path.extname(f)] || 'text/plain' }).end(d));
+}).listen(5055, '127.0.0.1');
+const FS = 'http://127.0.0.1:8080/v1/projects/demo-faltas/databases/(default)/documents';
+const dono = { authorization: 'Bearer owner', 'content-type': 'application/json' };
+const ok = t => console.log('ok  ' + t);
+const xss = '<img src=x onerror=window.invadiu=1>';
+const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
+
+(async () => {
+  const u = await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=teste', { method: 'POST', headers: dono, body: JSON.stringify({ email: 'admin@example.com', password: 'admin-1234' }) })).json();
+  await fetch(`${FS}/perfis/${u.localId}`, { method: 'PATCH', headers: dono, body: JSON.stringify({ fields: { nome: { stringValue: 'Administração' }, setor: { stringValue: 'geral' }, admin: { booleanValue: true }, ativo: { booleanValue: true } } }) });
+
+  const nav = await chromium.launch(), erros = [];
+  async function pessoa(largura = 1280, altura = 860) {
+    const c = await nav.newContext({ viewport: { width: largura, height: altura }, deviceScaleFactor: FOTOS ? 2 : 1, locale: 'pt-BR', permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true });
+    const p = await c.newPage(); p.setDefaultTimeout(8000);
+    p.on('pageerror', e => erros.push(e.message));
+    p.on('console', m => { if (/Content Security Policy/.test(m.text())) erros.push(m.text()); });
+    await p.goto('http://127.0.0.1:5055/index.html?emulador'); return p;
+  }
+  const entrar = async (p, a, b) => { await p.getByLabel('Usuário').fill(a); await p.getByLabel('Senha').fill(b); await p.getByRole('button', { name: 'Entrar' }).click(); };
+  const ir = (p, t) => p.locator('nav').getByRole('button', { name: t }).click();
+  const foto = async (p, n) => { if (FOTOS) { await p.waitForTimeout(250); await p.screenshot({ path: `${FOTOS}/${n}.png` }); } };
+  const visivel = (p, t) => p.getByText(t).first().waitFor();
+  const largura = async (p, n) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'rolagem lateral em ' + n);
+  const cartao = (p, nota, prod) => p.locator('main article.cartao', { hasText: 'Nota ' + nota }).filter({ hasText: prod || '' });
+  const agir = async (p, nota, botao, prod, antes) => {
+    await cartao(p, nota, prod).getByRole('button', { name: botao }).click();
+    if (antes) await antes(p.locator('dialog'));
+    await p.locator('dialog').getByRole('button', { name: 'Confirmar' }).click(); await p.locator('dialog').waitFor({ state: 'detached' });
+  };
+  const dia = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, 0)}-${String(d.getDate()).padStart(2, 0)}`; };
+
+  const adm = await pessoa(); await foto(adm, '00-entrar');
+  await entrar(adm, 'admin@example.com', 'errada-123'); await visivel(adm, 'Usuário ou senha incorretos.');
+  await entrar(adm, 'admin@example.com', 'admin-1234'); await visivel(adm, 'Nada pendente');
+  await ir(adm, 'Produtos');
+  const csv = ['SKU;Nome;Marca', '00101;Lâmpada LED 9W branca fria;LUMINA', '00102;Lâmpada LED 12W branca quente;Lumina', '00103;Refletor LED 50W;Lumina', '20455;Furadeira de impacto 650W;Vortex', '20456;Parafusadeira 12V com maleta;Vortex', '31780;Torneira gourmet inox;Aquabel', `90001;${produtoX};Vortex`].join('\r\n');
+  await adm.locator('input[type=file]').setInputFiles({ name: 'p.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'latin1') });
+  await visivel(adm, '7 produtos, 3 marcas'); await foto(adm, '08-produtos');
+  await adm.getByRole('button', { name: 'Salvar catálogo' }).click(); await visivel(adm, 'Catálogo atual: 7 produtos.');
+  ok('catálogo importado (acentos do Excel, marca unificada)');
+
+  await ir(adm, 'Equipe');
+  for (const [n, us, s] of [['Rafael', 'rafael', 'separacao'], ['Bianca', 'bianca', 'compras'], ['Marcos', 'marcos', 'atendimento']]) {
+    await adm.getByRole('button', { name: 'Novo acesso' }).click();
+    const d = adm.locator('dialog'); await d.getByLabel('Nome').fill(n); await d.getByLabel('Usuário').fill(us); await d.getByLabel('Senha').fill('senha-' + us); await d.getByLabel('Setor').selectOption(s);
+    await d.getByRole('button', { name: 'Criar acesso' }).click(); await d.waitFor({ state: 'detached' });
+  }
+  await visivel(adm, 'marcos · Atendimento'); await foto(adm, '09-equipe'); ok('três acessos criados sem derrubar a administração');
+
+  const sep = await pessoa(390, 844), com = await pessoa(), ate = await pessoa(390, 844);
+  await Promise.all([entrar(sep, 'rafael', 'senha-rafael'), entrar(com, 'Bianca', 'senha-bianca'), entrar(ate, 'marcos', 'senha-marcos')]);
+  await Promise.all([sep, com, ate].map(p => visivel(p, 'Nada pendente')));
+  assert.equal(await com.locator('nav button').count(), 2); ok('cada setor só vê as suas telas');
+
+  async function registrar(nota, itens, fotografar) {
+    await ir(sep, 'Nova falta'); await sep.getByLabel('Número da nota').fill(nota);
+    for (let i = 0; i < itens.length; i++) {
+      if (i) await sep.getByRole('button', { name: 'Adicionar outro produto' }).click();
+      const it = sep.locator('.item').nth(i), [busca, q, manual] = itens[i];
+      await it.getByLabel('Produto', { exact: true }).first().fill(busca);
+      if (manual) { await it.getByRole('button', { name: /Não encontrei/ }).click(); await it.getByLabel('Marca').fill(manual); }
+      else { if (fotografar && !i) await foto(sep, '02-nova-falta-busca'); await it.locator('.sugestoes button').first().click(); }
+      await it.getByLabel('Quantidade').fill(String(q));
+    }
+    if (fotografar) { await foto(sep, '03-nova-falta'); await largura(sep, 'nova falta'); }
+    await sep.getByRole('button', { name: 'Registrar falta' }).click(); await visivel(sep, /enviadas? para compras/);
+    await sep.waitForFunction(() => document.getElementById('nota').value === '');
+  }
+  await registrar('48210', [['lampada 9w', 10], ['00103', 2]], true);
+  await visivel(com, 'Chegou uma falta'); ok('compras recebe ao vivo, com aviso');
+  await registrar('48222', [['00101', 5]]); await registrar('48230', [['furadeira', 1]]);
+  await registrar('48231', [['torneira', 3]]); await registrar('48240', [['Suporte articulado', 1, 'Fixbem']]);
+  await registrar('48250', [['90001', 1]]);
+  await com.locator('main article.cartao').nth(6).waitFor(); assert.match(await com.title(), /^\(7\)/);
+  await foto(com, '01-fila-compras');
+  await sep.getByLabel('Número da nota').fill('48222'); await sep.getByLabel('Produto', { exact: true }).first().fill('00101'); await sep.locator('.sugestoes button').first().click(); await visivel(sep, 'Já existe uma falta aberta'); ok('avisa falta repetida');
+
+  await com.getByRole('button', { name: 'Copiar lista' }).first().click();
+  assert.match(await com.evaluate(() => navigator.clipboard.readText()), /00101 - Lâmpada LED 9W branca fria: 15 un\./); ok('lista da marca soma quantidades');
+  await com.getByRole('button', { name: 'Mesma previsão para vários' }).first().click();
+  await com.locator('dialog').getByLabel('Data prevista').fill(dia(5)); await foto(com, '04-previsao-em-lote');
+  await com.locator('dialog').getByRole('button', { name: 'Aplicar' }).click(); await com.locator('dialog').waitFor({ state: 'detached' });
+  await cartao(ate, '48222').waitFor(); assert.equal(await cartao(ate, '48210').count(), 2); ok('previsão em lote chega ao atendimento');
+  await agir(com, '48230', 'Informar previsão', '', d => d.getByLabel('Sem previsão').check());
+  await cartao(ate, '48230').waitFor(); await foto(ate, '05-fila-atendimento'); await largura(ate, 'fila');
+
+  await agir(ate, '48210', 'Cliente aguarda', 'Refletor'); await agir(ate, '48222', 'Cliente aguarda'); await agir(ate, '48230', 'Não aguarda');
+  await agir(ate, '48230', 'Devolução concluída'); ok('não aguarda, devolvido');
+  await agir(com, '48222', 'Data mudou', '', d => d.getByLabel('Data prevista').fill(dia(9)));
+  await cartao(ate, '48222').getByText(dia(9).split('-').reverse().join('/')).waitFor(); ok('data mudou volta ao atendimento');
+  await agir(com, '48210', 'Produto chegou', 'Refletor');
+  await ir(sep, 'Minha fila'); await agir(sep, '48210', 'Pedido enviado'); ok('aguarda, chegou, enviado');
+
+  // Duas pessoas na mesma falta: a segunda é recusada.
+  await cartao(ate, '48222').getByRole('button', { name: 'Cliente aguarda' }).click();
+  await agir((await ir(adm, 'Minha fila'), adm), '48222', 'Não aguarda');
+  await ate.locator('dialog').getByRole('button', { name: 'Confirmar' }).click(); await visivel(ate, 'Outra pessoa acabou de mexer');
+  await ate.locator('dialog').getByRole('button', { name: 'Voltar' }).click(); ok('duas ações na mesma falta: a segunda é recusada');
+
+  await cartao(com, '48231').getByRole('button', { name: 'Detalhes' }).click();
+  await com.getByLabel('Comentário').fill(xss); await com.getByRole('button', { name: 'Comentar' }).click(); await com.locator('dialog').waitFor({ state: 'detached' });
+  await cartao(com, '48231').getByRole('button', { name: 'Detalhes' }).click(); await com.locator('dialog').getByText(xss).waitFor(); await com.getByRole('button', { name: 'Fechar' }).click();
+  await ir(adm, 'Painel geral'); await adm.locator('.coluna').getByText('Fixbem').waitFor(); await foto(adm, '06-painel-geral'); await largura(adm, 'painel');
+  await adm.locator('.coluna .cartao', { hasText: 'Nota 48210' }).first().click(); await adm.locator('.historico li').nth(1).waitFor(); await foto(adm, '07-detalhe'); await adm.getByRole('button', { name: 'Fechar' }).click();
+  await adm.getByRole('button', { name: 'Ver encerradas' }).click(); await visivel(adm, 'Finalizado');
+  await adm.getByLabel('Buscar').fill('48231'); assert.equal(await adm.locator('.coluna .cartao').count(), 1); await adm.getByLabel('Buscar').fill('');
+  await ir(ate, 'Painel geral'); await ate.locator('.abas button').first().waitFor(); await largura(ate, 'painel no celular'); await foto(ate, '10-painel-celular');
+  await ir(adm, 'Resumo'); await visivel(adm, 'Marcas que mais faltam'); await foto(adm, '11-resumo'); await largura(adm, 'resumo');
+  const [baixa] = await Promise.all([adm.waitForEvent('download'), adm.getByRole('button', { name: 'Baixar cópia' }).click()]);
+  assert.match(fs.readFileSync(await baixa.path(), 'utf8'), /"48210";"00101"/); ok('painel, resumo e cópia CSV');
+  for (const p of [adm, com, ate, sep]) assert.equal(await p.evaluate(() => window.invadiu), undefined); ok('texto malicioso aparece como texto');
+
+  await ate.context().setOffline(true); await visivel(ate, 'Sem conexão.'); await ir(ate, 'Minha fila');
+  await cartao(ate, '48222').first().waitFor(); await cartao(ate, '48222').getByRole('button', { name: 'Devolução' }).click(); await ate.locator('dialog').getByRole('button', { name: 'Confirmar' }).click();
+  await visivel(ate, 'Nada foi salvo'); await ate.locator('dialog').getByRole('button', { name: 'Voltar' }).click(); await ate.context().setOffline(false); ok('sem internet: mostra dados e bloqueia ações');
+
+  await ir(adm, 'Equipe'); await adm.locator('.pessoa', { hasText: 'Bianca' }).getByRole('button', { name: 'Trocar senha' }).click();
+  await adm.locator('dialog').getByLabel('Nova senha').fill('outra-senha-9'); await adm.locator('dialog').getByRole('button', { name: 'Trocar senha' }).click(); await adm.locator('dialog').waitFor({ state: 'detached' });
+  await visivel(com, 'Este acesso não está ativo'); await entrar(com, 'bianca', 'senha-bianca'); await visivel(com, 'Usuário ou senha incorretos.');
+  await entrar(com, 'bianca', 'outra-senha-9'); await cartao(com, '48231').waitFor(); ok('senha trocada: a antiga cai na hora, a nova funciona');
+  await adm.locator('.pessoa', { hasText: 'Marcos' }).getByRole('button', { name: 'Desativar' }).click(); await visivel(ate, 'Este acesso não está ativo'); ok('acesso desativado sai na hora');
+  await sep.getByRole('button', { name: 'Sair' }).click(); await sep.getByLabel('Usuário').waitFor(); ok('sair');
+  if (erros.length) throw new Error('erros no navegador: ' + [...new Set(erros)].join(' | ')); ok('nenhum erro no navegador');
+  await nav.close(); srv.close();
+})().catch(e => { console.error('FALHOU', e.message.slice(0, 1500), e.stack.split('\n').filter(l => /telas\.cjs/.test(l)).slice(0, 3).join('\n')); process.exit(1); });

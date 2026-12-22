@@ -1,0 +1,142 @@
+import test, { before, after, beforeEach } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp } from 'firebase/firestore';
+
+let env;
+const PERFIS = {
+  sep: { nome: 'Sep', setor: 'separacao', admin: false, ativo: true },
+  com: { nome: 'Com', setor: 'compras', admin: false, ativo: true },
+  ate: { nome: 'Ate', setor: 'atendimento', admin: false, ativo: true },
+  adm: { nome: 'Adm', setor: 'geral', admin: true, ativo: true },
+  ina: { nome: 'Ina', setor: 'compras', admin: false, ativo: false }
+};
+const como = u => (u ? env.authenticatedContext(u) : env.unauthenticatedContext()).firestore();
+const passado = Timestamp.fromMillis(Date.now() - 864e5);
+const agora = serverTimestamp();
+const base = { nota: '1', sku: 'S', produto: 'P', marca: 'M', quantidade: 1, observacao: '', foraCatalogo: false,
+  etapa: 'previsao', aberta: true, versao: 1, criadoPor: 'sep', criadoNome: 'Sep', criadoEm: agora, etapaDesde: agora,
+  previsao: null, primeiraPrevisao: null, respondidaEm: null, chegouEm: null };
+const hist = (u, versao, acao, de, para, extra) => ({ versao, acao, etapaDe: de, etapaPara: para, detalhe: '', usuario: u, nome: PERFIS[u]?.nome || 'X', criadoEm: agora, ...extra });
+
+before(async () => { env = await initializeTestEnvironment({ projectId: 'demo-regras', firestore: { host: '127.0.0.1', port: 8080, rules: readFileSync('../firestore.rules', 'utf8') } }); });
+after(() => env.cleanup());
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async c => {
+    for (const [k, v] of Object.entries(PERFIS)) await setDoc(doc(c.firestore(), 'perfis', k), v);
+    await setDoc(doc(c.firestore(), 'logins/com'), { email: 'x', uid: 'com' });
+  });
+});
+const semear = (etapa, extra) => env.withSecurityRulesDisabled(async c => {
+  await setDoc(doc(c.firestore(), 'faltas/f'), { ...base, criadoEm: passado, etapaDesde: passado, etapa, ...extra });
+  await setDoc(doc(c.firestore(), 'faltas/f/historico/1'), { versao: 1 });
+});
+function criar(u, d = {}, hd = {}) {
+  const db = como(u), b = writeBatch(db);
+  b.set(doc(db, 'faltas/n'), { ...base, criadoPor: u, criadoNome: PERFIS[u]?.nome || 'X', ...d });
+  if (hd) b.set(doc(db, 'faltas/n/historico/1'), hist(u, 1, 'criada', null, 'previsao', hd));
+  return b.commit();
+}
+function passo(u, acao, de, para, d = {}, hd = {}) {
+  const db = como(u), b = writeBatch(db);
+  b.update(doc(db, 'faltas/f'), { etapa: para, etapaDesde: agora, versao: 2, ...d });
+  if (hd) b.set(doc(db, 'faltas/f/historico/2'), hist(u, 2, acao, de, para, hd));
+  return b.commit();
+}
+const prev = { previsao: '2026-12-30', primeiraPrevisao: '2026-12-30' };
+const fim = { aberta: false, fechadaEm: agora };
+
+test('leitura: só perfil ativo', async () => {
+  await semear('previsao');
+  for (const u of ['sep', 'com', 'ate', 'adm']) await assertSucceeds(getDocs(collection(como(u), 'faltas')));
+  for (const u of [null, 'ina', 'estranho']) {
+    for (const c of ['faltas', 'catalogo', 'marcas', 'config', 'faltas/f/historico']) await assertFails(getDocs(collection(como(u), c)));
+  }
+});
+test('logins: consulta por nome exato, sem listar nem alterar', async () => {
+  await assertSucceeds(getDoc(doc(como(null), 'logins/com')));
+  for (const u of [null, 'com']) { await assertFails(getDocs(collection(como(u), 'logins'))); await assertFails(setDoc(doc(como(u), 'logins/com'), { email: 'y' })); }
+});
+test('perfis: só admin altera, e nunca o próprio', async () => {
+  await assertFails(setDoc(doc(como('estranho'), 'perfis/estranho'), { ...PERFIS.com }));
+  await assertFails(updateDoc(doc(como('com'), 'perfis/com'), { admin: true }));
+  await assertFails(updateDoc(doc(como('ina'), 'perfis/ina'), { ativo: true }));
+  await assertFails(getDoc(doc(como('com'), 'perfis/adm')));
+  await assertFails(updateDoc(doc(como('adm'), 'perfis/adm'), { ativo: false }));
+  await assertSucceeds(updateDoc(doc(como('adm'), 'perfis/com'), { ativo: false }));
+});
+test('criar falta: separação e admin', async () => {
+  await assertSucceeds(criar('sep')); await env.clearFirestore();
+});
+test('criar falta: recusas', async () => {
+  for (const u of ['com', 'ate', 'ina', 'estranho']) await assertFails(criar(u));
+  await assertFails(criar('sep', {}, null));                       // sem histórico
+  await assertFails(criar('sep', { etapa: 'envio' }));
+  await assertFails(criar('sep', { quantidade: 0 })); await assertFails(criar('sep', { quantidade: 1.5 }));
+  await assertFails(criar('sep', { criadoPor: 'com' })); await assertFails(criar('sep', { criadoNome: 'Outro' }));
+  await assertFails(criar('sep', { criadoEm: passado })); await assertFails(criar('sep', { telefone: '1' }));
+  await assertFails(criar('sep', {}, { nome: 'Outro' }));
+  await assertSucceeds(criar('adm'));
+});
+
+const PASSOS = [
+  ['com', 'previsao_informada', 'previsao', 'cliente', { ...prev, respondidaEm: agora }],
+  ['ate', 'cliente_aguarda', 'cliente', 'chegada', {}],
+  ['ate', 'cliente_nao_aguarda', 'cliente', 'devolucao', {}],
+  ['com', 'previsao_alterada', 'chegada', 'cliente', prev],
+  ['com', 'chegou', 'chegada', 'envio', { chegouEm: agora }],
+  ['sep', 'enviado', 'envio', 'finalizado', fim],
+  ['ate', 'devolvido', 'devolucao', 'cancelado', fim],
+  ['adm', 'anulada', 'cliente', 'anulada', fim]
+];
+for (const [dono, acao, de, para, d] of PASSOS) test(`passo ${acao}`, async () => {
+  await semear(de);
+  for (const u of ['sep', 'com', 'ate', 'ina', 'estranho'].filter(x => x !== dono)) await assertFails(passo(u, acao, de, para, d));
+  await assertFails(passo(dono, acao, de, para, d, null));                       // sem histórico
+  await assertFails(passo(dono, acao, de, para, { ...d, nota: '999' }));         // muda outro campo
+  await assertFails(passo(dono, acao, de, para, { ...d, versao: 3 }));           // pula versão
+  await assertFails(passo(dono, acao, de, para, d, { nome: 'Outro' }));          // finge ser outra pessoa
+  await assertSucceeds(passo(dono, acao, de, para, d));
+  await assertFails(passo(dono, acao, de, para, d));                             // repetição, versão velha
+});
+test('admin age em qualquer etapa, mas não pula etapas', async () => {
+  await semear('envio'); await assertSucceeds(passo('adm', 'enviado', 'envio', 'finalizado', fim));
+  await semear('previsao'); await assertFails(passo('adm', 'enviado', 'previsao', 'finalizado', fim));
+  await assertFails(passo('com', 'chegou', 'previsao', 'envio', { chegouEm: agora }));
+});
+test('primeira previsão não pode ser reescrita', async () => {
+  await semear('chegada', { previsao: '2026-12-01', primeiraPrevisao: '2026-12-01' });
+  await assertFails(passo('com', 'previsao_alterada', 'chegada', 'cliente', prev));
+  await assertSucceeds(passo('com', 'previsao_alterada', 'chegada', 'cliente', { previsao: null }));
+});
+test('comentário não muda etapa; falta encerrada não muda', async () => {
+  await semear('previsao');
+  const db = como('ate'), b = writeBatch(db);
+  b.update(doc(db, 'faltas/f'), { versao: 2 }); b.set(doc(db, 'faltas/f/historico/2'), hist('ate', 2, 'comentario', 'previsao', 'previsao', { detalhe: 'oi' }));
+  await assertSucceeds(b.commit());
+  await semear('previsao'); await assertFails(passo('ate', 'comentario', 'previsao', 'envio'));
+  await semear('finalizado', { aberta: false }); await assertFails(passo('adm', 'anulada', 'finalizado', 'anulada', fim));
+});
+test('histórico e faltas não podem ser apagados nem reescritos', async () => {
+  await semear('previsao');
+  for (const u of ['com', 'adm']) {
+    await assertFails(deleteDoc(doc(como(u), 'faltas/f'))); await assertFails(deleteDoc(doc(como(u), 'faltas/f/historico/1')));
+    await assertFails(updateDoc(doc(como(u), 'faltas/f/historico/1'), { detalhe: 'x' }));
+    await assertFails(setDoc(doc(como(u), 'faltas/f/historico/7'), hist(u, 7, 'comentario', 'previsao', 'previsao')));
+  }
+});
+test('catálogo: só admin grava', async () => {
+  await assertFails(setDoc(doc(como('com'), 'catalogo/a'), { itens: '[]' })); await assertFails(setDoc(doc(como('com'), 'config/catalogo'), { versao: 'x' }));
+  await assertSucceeds(setDoc(doc(como('adm'), 'catalogo/a'), { itens: '[]' })); await assertSucceeds(getDoc(doc(como('sep'), 'catalogo/a')));
+});
+test('prazo da marca só muda junto com a chegada', async () => {
+  const m = { nome: 'M', chegadas: 1, somaDias: 1, comPrevisao: 0, atrasos: 0, somaAtraso: 0, ultimaFalta: 'f' };
+  await semear('chegada');
+  await assertFails(setDoc(doc(como('com'), 'marcas/m'), m));
+  const db = como('com'), b = writeBatch(db);
+  b.update(doc(db, 'faltas/f'), { etapa: 'envio', etapaDesde: agora, chegouEm: agora, versao: 2 });
+  b.set(doc(db, 'faltas/f/historico/2'), hist('com', 2, 'chegou', 'chegada', 'envio')); b.set(doc(db, 'marcas/m'), m);
+  await assertSucceeds(b.commit());
+  await assertFails(setDoc(doc(como('com'), 'marcas/m'), { ...m, chegadas: 2 }));
+});

@@ -1,0 +1,7 @@
+node_modules
+*-debug.log
+.firebaserc
+# A lista de produtos nunca entra no repositório, que é público.
+*.csv
+*.xlsx
+*.xls

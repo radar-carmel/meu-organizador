@@ -1,0 +1,732 @@
+import { initializeApp, deleteApp } from './vendor/firebase-app.js';
+import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPassword, signOut,
+  createUserWithEmailAndPassword, deleteUser } from './vendor/firebase-auth.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
+  collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
+  runTransaction, writeBatch, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js';
+import * as L from './logica.js';
+
+const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
+const $app = document.getElementById('app');
+
+// ---------- Tela: tudo que vem de fora entra como texto, nunca como HTML ----------
+function h(tag, props, ...filhos) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (k === 'value') el.value = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...filhos.flat(9).filter(f => f != null && f !== false));
+  return el;
+}
+const campo = (rotulo, el) => h('label', null, rotulo, el);
+
+function avisar(texto, ruim) {
+  const area = document.getElementById('avisos');
+  for (const igual of [...area.children]) if (igual.textContent === texto) igual.remove();
+  const el = h('div', { class: ruim ? 'ruim' : '' }, texto);
+  area.append(el);
+  if (area.matches(':popover-open')) area.hidePopover();
+  area.showPopover(); // volta para a frente, inclusive de uma janela aberta
+  setTimeout(() => el.remove(), ruim ? 8000 : 4000);
+}
+
+function traduzir(e) {
+  const c = e?.code || '';
+  if (e instanceof Aviso) return e.message;
+  if (!navigator.onLine || c.includes('unavailable') || c.includes('network')) return 'Sem conexão. Nada foi salvo; tente de novo.';
+  if (c.includes('permission-denied')) return 'Você não tem permissão para esta ação, ou a falta já mudou de etapa.';
+  if (c.includes('resource-exhausted')) return 'O limite gratuito de hoje acabou. Use o grupo até o painel voltar.';
+  if (c.includes('too-many-requests')) return 'Muitas tentativas. Espere alguns minutos.';
+  if (c.includes('weak-password')) return 'Senha fraca. Use pelo menos 8 caracteres.';
+  console.error(e);
+  return 'Não foi possível concluir. Tente de novo.';
+}
+class Aviso extends Error {}
+
+async function executar(botao, fn) {
+  if (!navigator.onLine) { avisar('Sem conexão. Nada foi salvo; tente de novo.', true); return false; }
+  if (botao) botao.disabled = true;
+  try { await fn(); return true; }
+  catch (e) { avisar(traduzir(e), true); return false; }
+  finally { if (botao) botao.disabled = false; }
+}
+
+function abrirDialogo(titulo, corpo) {
+  const d = h('dialog', { 'aria-label': titulo }, h('div', { class: 'corpo' },
+    h('div', { class: 'cab linha' }, h('h2', null, titulo)), corpo));
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  d.showModal();
+  return d;
+}
+
+// ---------- Firebase ----------
+const teste = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('emulador');
+const config = teste ? { apiKey: 'teste', projectId: 'demo-faltas' } : firebaseConfig;
+let auth, db;
+
+const E = {              // estado da página
+  perfil: null, faltas: [], carregou: false, produtos: [], catalogo: null, tela: 'fila',
+  agrupar: true, setorFila: '', busca: '', marca: '', aba: 'previsao', som: true
+};
+let paradas = [];        // assinaturas ao vivo
+let pararTela = () => {}; // assinatura que só vale na tela atual
+let desenhar = () => {}; // redesenha a tela atual quando os dados mudam
+let conhecidas = null;   // para tocar o som só no que é novo
+
+function iniciar() {
+  if (!config.apiKey) {
+    $app.replaceChildren(h('div', { class: 'centro' }, h('h1', null, 'Painel ainda não configurado'),
+      h('p', null, 'Preencha o arquivo config.js seguindo o README.')));
+    return;
+  }
+  const app = initializeApp(config);
+  auth = getAuth(app);
+  db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+  if (teste) {
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  }
+  onAuthStateChanged(auth, u => u ? carregarPerfil(u) : telaEntrar());
+}
+
+// ---------- Entrar e sair ----------
+function telaEntrar(mensagem) {
+  pararTela(); pararTela = () => {}; desenhar = () => {};
+  paradas.forEach(p => p()); paradas = [];
+  E.perfil = null;
+  const usuario = h('input', { id: 'usuario', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', required: true });
+  const senha = h('input', { id: 'senha', type: 'password', autocomplete: 'current-password', required: true });
+  const erro = h('p', { class: 'erro', role: 'alert' }, mensagem || '');
+  const botao = h('button', { class: 'forte', type: 'submit' }, 'Entrar');
+  $app.replaceChildren(h('form', { class: 'entrar', onsubmit: async ev => {
+    ev.preventDefault();
+    erro.textContent = ''; botao.disabled = true;
+    try {
+      await signInWithEmailAndPassword(auth, await enderecoDe(usuario.value), senha.value);
+    } catch (e) {
+      const c = e.code || '';
+      erro.textContent = /invalid|not-found|wrong|missing/.test(c) ? 'Usuário ou senha incorretos.' : traduzir(e);
+      botao.disabled = false;
+    }
+  } }, h('h1', null, 'Faltas de estoque'), campo('Usuário', usuario), campo('Senha', senha), erro, botao,
+    h('small', null, 'Esqueceu a senha? Peça uma nova a quem administra o painel.')));
+}
+
+async function enderecoDe(usuario) {
+  usuario = usuario.trim().toLowerCase();
+  if (usuario.includes('@')) return usuario; // conta da administração
+  if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) throw { code: 'invalid' };
+  const s = await getDoc(doc(db, 'logins', usuario));
+  if (!s.exists()) throw { code: 'not-found' };
+  return s.data().email;
+}
+
+async function sair() {
+  pararTela(); pararTela = () => {};
+  paradas.forEach(p => p()); paradas = [];
+  await signOut(auth);
+  try { await terminate(db); await clearIndexedDbPersistence(db); } catch { /* outra aba aberta */ }
+  location.reload();
+}
+
+function carregarPerfil(u) {
+  paradas.forEach(p => p());
+  paradas = [onSnapshot(doc(db, 'perfis', u.uid), s => {
+    if (!s.exists() && s.metadata.fromCache) return;
+    if (!s.exists() || !s.data().ativo) {
+      signOut(auth).then(() => telaEntrar('Este acesso não está ativo. Fale com quem administra o painel.'));
+      return;
+    }
+    const primeira = !E.perfil;
+    E.perfil = { uid: u.uid, ...s.data() };
+    if (primeira) { montar(); assinar(); }
+  }, e => telaEntrar(traduzir(e)))];
+}
+
+// ---------- Dados ao vivo ----------
+const hora = t => t?.toDate ? t.toDate() : t ?? null;
+function lerFalta(s) {
+  const d = s.data({ serverTimestamps: 'estimate' });
+  for (const c of ['criadoEm', 'etapaDesde', 'respondidaEm', 'chegouEm', 'fechadaEm']) d[c] = hora(d[c]);
+  return { id: s.id, ...d };
+}
+
+function assinar() {
+  E.carregou = false; conhecidas = null;
+  paradas.push(onSnapshot(query(collection(db, 'faltas'), where('aberta', '==', true)), s => {
+    E.faltas = s.docs.map(lerFalta).sort((a, b) => a.etapaDesde - b.etapaDesde);
+    E.carregou = true;
+    const minhas = new Set(minhaFila().map(f => f.id + f.etapa));
+    if (conhecidas && [...minhas].some(k => !conhecidas.has(k))) tocar();
+    if (!s.metadata.fromCache || conhecidas) conhecidas = minhas;
+    contar(); desenhar();
+  }, e => avisar(traduzir(e), true)));
+  paradas.push(onSnapshot(doc(db, 'config', 'catalogo'), s => { if (s.exists()) carregarCatalogo(s.data()); }, () => {}));
+}
+
+const cuida = etapa => E.perfil.admin || ETAPAS[etapa]?.setor === E.perfil.setor;
+const minhaFila = () => E.faltas.filter(f => {
+  const setor = ETAPAS[f.etapa]?.setor;
+  return E.perfil.admin ? !E.setorFila || setor === E.setorFila : setor === E.perfil.setor;
+});
+// "Aguardando chegada" só vira tarefa quando a data chega.
+const exigeAcao = f => f.etapa !== 'chegada' || !f.previsao || f.previsao <= L.dataLocal(new Date());
+
+function contar() {
+  const n = minhaFila().filter(exigeAcao).length;
+  document.title = (n ? `(${n}) ` : '') + 'Faltas de estoque';
+  const el = document.getElementById('contador');
+  if (el) { el.textContent = n; el.hidden = !n; }
+}
+
+let audio, ultimoSom = 0;
+addEventListener('pointerdown', () => { audio ??= new AudioContext(); audio.resume(); });
+function tocar() {
+  if (E.perfil.admin && !E.setorFila) return; // quem vê todos os setores só recebe aviso se filtrar um
+  avisar('Chegou uma falta para o seu setor.');
+  if (!E.som || !audio || Date.now() - ultimoSom < 3000) return; // várias de uma vez: um som só
+  ultimoSom = Date.now();
+  [660, 880].forEach((f, i) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * 0.18;
+    o.frequency.value = f; o.connect(g).connect(audio.destination);
+    g.gain.setValueAtTime(0.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    o.start(t); o.stop(t + 0.3);
+  });
+}
+
+// O catálogo fica guardado no aparelho e só é baixado de novo quando a versão muda.
+function guardado(modo, fn) {
+  return new Promise((ok, falha) => {
+    const r = indexedDB.open('faltas-catalogo', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('c');
+    r.onerror = () => falha(r.error);
+    r.onsuccess = () => {
+      const q = fn(r.result.transaction('c', modo).objectStore('c'));
+      q.onsuccess = () => { ok(q.result); r.result.close(); };
+      q.onerror = () => { falha(q.error); r.result.close(); };
+    };
+  });
+}
+async function carregarCatalogo(info) {
+  if (E.catalogo?.versao === info.versao) return;
+  try {
+    let g = await guardado('readonly', c => c.get('atual')).catch(() => null);
+    if (g?.versao !== info.versao) {
+      const partes = await Promise.all(Array.from({ length: info.blocos }, (_, i) => getDoc(doc(db, 'catalogo', `${info.versao}-${i}`))));
+      if (partes.some(p => !p.exists())) throw new Error('catálogo incompleto');
+      g = { versao: info.versao, itens: partes.flatMap(p => JSON.parse(p.data().itens)) };
+      guardado('readwrite', c => c.put(g, 'atual')).catch(() => {});
+    }
+    E.produtos = L.indexar(g.itens);
+    E.catalogo = info;
+    if (E.tela === 'produtos') desenhar();
+  } catch (e) { console.error(e); avisar('Não foi possível carregar a lista de produtos.', true); }
+}
+
+// ---------- Mudanças ----------
+const historico = (versao, acao, de, para, detalhe) => ({
+  versao, acao, etapaDe: de, etapaPara: para, detalhe: detalhe || '',
+  usuario: E.perfil.uid, nome: E.perfil.nome, criadoEm: serverTimestamp()
+});
+
+function criarFalta(nota, item) {
+  const ref = doc(collection(db, 'faltas'));
+  return runTransaction(db, async tx => {
+    tx.set(ref, {
+      nota, sku: item.sku, produto: item.nome, marca: item.marca, quantidade: item.quantidade,
+      observacao: item.observacao, foraCatalogo: item.foraCatalogo,
+      etapa: 'previsao', aberta: true, versao: 1, etapaDesde: serverTimestamp(),
+      criadoPor: E.perfil.uid, criadoNome: E.perfil.nome, criadoEm: serverTimestamp(),
+      previsao: null, primeiraPrevisao: null, respondidaEm: null, chegouEm: null
+    });
+    tx.set(doc(ref, 'historico', '1'), historico(1, 'criada', null, 'previsao', ''));
+  });
+}
+
+function mudar(falta, acao, { previsao = null, detalhe = '' } = {}) {
+  const ref = doc(db, 'faltas', falta.id);
+  return runTransaction(db, async tx => {
+    const s = await tx.get(ref);
+    const f = s.exists() && lerFalta(s);
+    if (!f || f.versao !== falta.versao) throw new Aviso('Outra pessoa acabou de mexer nesta falta. Confira como ela está agora.');
+    const versao = f.versao + 1, novo = { versao };
+    const para = ACOES[acao].para || f.etapa;
+    let marca = null;
+    if (acao === 'chegou') {
+      const refM = doc(db, 'marcas', L.idMarca(f.marca));
+      const m = (await tx.get(refM)).data() || { chegadas: 0, somaDias: 0, comPrevisao: 0, atrasos: 0, somaAtraso: 0 };
+      const atraso = f.primeiraPrevisao ? Math.max(0, L.diasEntre(f.primeiraPrevisao, L.dataLocal(new Date()))) : 0;
+      marca = [refM, {
+        nome: f.marca, ultimaFalta: f.id, chegadas: m.chegadas + 1,
+        somaDias: m.somaDias + Math.max(0, Math.round((Date.now() - f.criadoEm) / 864e4) / 10),
+        comPrevisao: m.comPrevisao + (f.primeiraPrevisao ? 1 : 0),
+        atrasos: m.atrasos + (atraso ? 1 : 0), somaAtraso: m.somaAtraso + atraso
+      }];
+      novo.chegouEm = serverTimestamp();
+    }
+    if (acao !== 'comentario') { novo.etapa = para; novo.etapaDesde = serverTimestamp(); }
+    if (acao === 'previsao_informada' || acao === 'previsao_alterada') {
+      novo.previsao = previsao;
+      novo.primeiraPrevisao = f.primeiraPrevisao || previsao;
+      detalhe = [L.dataBR(previsao), detalhe].filter(Boolean).join('. ');
+    }
+    if (acao === 'previsao_informada') novo.respondidaEm = serverTimestamp();
+    if (!ETAPAS[para].aberta) { novo.aberta = false; novo.fechadaEm = serverTimestamp(); }
+    tx.update(ref, novo);
+    tx.set(doc(ref, 'historico', String(versao)), historico(versao, acao, f.etapa, para, detalhe));
+    if (marca) { tx.set(...marca); prazos.delete(marca[0].id); }
+  });
+}
+
+const prazos = new Map();
+function prazo(marca) {
+  const el = h('p', { class: 'suave' }, 'Prazo real da marca: …'), id = L.idMarca(marca);
+  if (!prazos.has(id)) prazos.set(id, getDoc(doc(db, 'marcas', id)).then(s => s.data()).catch(() => { prazos.delete(id); }));
+  prazos.get(id).then(m => { el.textContent = L.prazoDaMarca(m); });
+  return el;
+}
+
+// ---------- Estrutura ----------
+const TELAS = { fila: ['Minha fila', telaFila], painel: ['Painel geral', telaPainel], nova: ['Nova falta', telaNova],
+  resumo: ['Resumo', telaResumo], produtos: ['Produtos', telaProdutos], equipe: ['Equipe', telaEquipe] };
+
+function montar() {
+  const p = E.perfil;
+  const telas = ['fila', 'painel', ...(p.admin || p.setor === 'separacao' ? ['nova'] : []), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
+  const som = h('button', { class: 'link', 'aria-pressed': 'true', onclick: () => {
+    E.som = !E.som; som.textContent = E.som ? 'Som ligado' : 'Som desligado'; som.setAttribute('aria-pressed', E.som);
+  } }, 'Som ligado');
+  $app.replaceChildren(
+    h('header', null, h('span', { class: 'logo' }, 'Faltas de estoque'),
+      h('nav', { 'aria-label': 'Telas' }, telas.map(t => h('button', { 'data-tela': t, onclick: () => ir(t) }, TELAS[t][0],
+        t === 'fila' && h('span', { id: 'contador', class: 'num', hidden: true })))),
+      h('div', { class: 'quem' }, h('span', null, p.nome), som, h('button', { class: 'link', onclick: sair }, 'Sair'))),
+    h('div', { id: 'semrede', hidden: navigator.onLine }, 'Sem conexão. Você vê os últimos dados, mas não pode registrar nada agora.'),
+    h('main', null));
+  ir('fila');
+}
+const rede = () => { const e = document.getElementById('semrede'); if (e) e.hidden = navigator.onLine; };
+addEventListener('online', rede); addEventListener('offline', rede);
+setInterval(() => { if (E.perfil) { contar(); desenhar(); } }, 60000);
+
+function ir(tela) {
+  pararTela(); pararTela = () => {};
+  E.tela = tela; desenhar = () => {};
+  document.querySelectorAll('nav [data-tela]').forEach(b => b.dataset.tela === tela ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  const main = document.querySelector('main');
+  main.replaceChildren();
+  TELAS[tela][1](main);
+  contar();
+}
+const topo = (titulo, ...extra) => h('div', { class: 'topo' }, h('h1', null, titulo), h('div', { class: 'linha' }, extra));
+
+// ---------- Cartões ----------
+const etiquetaTempo = f => {
+  const a = new Date(), cor = L.alerta(f, a, ALERTAS, EXPEDIENTE);
+  const texto = f.etapa === 'chegada' ? (cor ? `atrasado, era ${L.dataBR(f.previsao)}` : f.previsao ? `chega ${L.dataBR(f.previsao)}` : 'sem previsão') : L.haQuanto(f.etapaDesde, a);
+  return h('span', { class: 'tempo ' + cor }, texto);
+};
+const mesmaNota = f => E.faltas.filter(x => x.nota === f.nota && x.id !== f.id).length;
+
+function resumoCartao(f) {
+  const outras = mesmaNota(f);
+  return [h('div', { class: 'cab' }, h('span', { class: 'nota' }, `Nota ${f.nota}`), etiquetaTempo(f)),
+    h('div', null, h('div', { class: 'produto' }, f.produto),
+      h('small', null, [f.sku && `SKU ${f.sku}`, f.marca, `${f.quantidade} un.`].filter(Boolean).join(' · '))),
+    (f.etapa === 'cliente') && h('div', null, 'Previsão: ', h('strong', null, L.dataBR(f.previsao))),
+    outras > 0 && h('small', null, `Mais ${outras} ${outras === 1 ? 'item' : 'itens'} desta nota em aberto`)];
+}
+function botoes(f) {
+  if (!cuida(f.etapa)) return [];
+  return Object.entries(ACOES).filter(([, a]) => a.de === f.etapa).map(([id, a], i) =>
+    h('button', { class: i === 0 ? 'forte' : '', onclick: () => dialogoAcao(f, id) }, a.botao));
+}
+const cartao = f => h('article', { class: 'cartao' }, resumoCartao(f),
+  h('div', { class: 'fim' }, botoes(f), h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')));
+
+// ---------- Minha fila ----------
+function telaFila(main) {
+  const compras = E.perfil.setor === 'compras' || E.perfil.admin;
+  const lista = h('div');
+  const filtro = E.perfil.admin && h('select', { 'aria-label': 'Setor', onchange: ev => { E.setorFila = ev.target.value; contar(); desenhar(); } },
+    h('option', { value: '' }, 'Todos os setores'), ['separacao', 'compras', 'atendimento'].map(s => h('option', { value: s, selected: s === E.setorFila }, SETORES[s])));
+  const agrupar = compras && h('label', { class: 'marcar' }, h('input', { type: 'checkbox', checked: E.agrupar, onchange: ev => { E.agrupar = ev.target.checked; desenhar(); } }), 'Agrupar por marca');
+  main.append(topo('Minha fila', filtro, agrupar), lista);
+  desenhar = () => {
+    if (!E.carregou) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Carregando…'));
+    const fila = minhaFila(), agora = fila.filter(exigeAcao), espera = fila.filter(f => !exigeAcao(f));
+    if (!fila.length) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Nada pendente para o seu setor.'));
+    const verificar = compras && E.agrupar ? agora.filter(f => f.etapa === 'previsao') : [];
+    const outras = agora.filter(f => !verificar.includes(f));
+    lista.replaceChildren(
+      ...L.porMarca(verificar).map(g => h('section', { class: 'grupo' },
+        h('div', { class: 'topo' }, h('div', null, h('h2', null, `${g.nome} (${g.faltas.length})`), prazo(g.nome)),
+          h('div', { class: 'linha' },
+            h('button', { onclick: () => copiar(L.listaDaMarca(g.nome, g.faltas)) }, 'Copiar lista'),
+            g.faltas.length > 1 && h('button', { onclick: () => dialogoLote(g) }, 'Mesma previsão para vários'))),
+        h('div', { class: 'lista' }, g.faltas.map(cartao)))),
+      ...(outras.length ? [h('section', { class: 'grupo' }, verificar.length ? h('div', { class: 'topo' }, h('h2', null, 'Outras pendências')) : null, h('div', { class: 'lista' }, outras.map(cartao)))] : []),
+      ...(espera.length ? [h('section', { class: 'grupo' }, h('div', { class: 'topo' }, h('h2', null, `Aguardando chegada (${espera.length})`)), h('div', { class: 'lista' }, espera.map(cartao)))] : []));
+  };
+  desenhar();
+}
+
+async function copiar(texto) {
+  try { await navigator.clipboard.writeText(texto); avisar('Lista copiada.'); }
+  catch { abrirDialogo('Copie o texto', h('textarea', { rows: 10, readonly: true, value: texto })); }
+}
+
+// ---------- Painel geral ----------
+function telaPainel(main) {
+  const busca = h('input', { id: 'busca', type: 'search', placeholder: 'Nota, SKU ou produto', 'aria-label': 'Buscar', value: E.busca, oninput: ev => { E.busca = ev.target.value; desenhar(); } });
+  const marcas = h('select', { id: 'marca', 'aria-label': 'Marca', onchange: ev => { E.marca = ev.target.value; desenhar(); } });
+  const abas = h('div', { class: 'abas' }), quadro = h('div', { class: 'quadro' }), antigas = h('div', { class: 'lista' });
+  let ultimo = null;
+  const mais = h('button', { onclick: ev => executar(ev.target, async () => {
+    const s = await getDocs(query(collection(db, 'faltas'), orderBy('fechadaEm', 'desc'), ...(ultimo ? [startAfter(ultimo)] : []), limit(30)));
+    ultimo = s.docs.at(-1) || ultimo;
+    antigas.append(...s.docs.map(lerFalta).map(f => h('article', { class: 'cartao' },
+      h('div', { class: 'cab' }, h('span', { class: 'nota' }, `Nota ${f.nota}`), h('span', { class: 'tempo' }, ETAPAS[f.etapa].nome)),
+      h('div', { class: 'produto' }, f.produto), h('small', null, [f.marca, `${f.quantidade} un.`, f.fechadaEm.toLocaleDateString('pt-BR')].filter(Boolean).join(' · ')),
+      h('div', { class: 'fim' }, h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')))));
+    if (s.size < 30) mais.hidden = true;
+    if (!antigas.children.length) avisar('Ainda não há faltas encerradas.');
+  }) }, 'Ver encerradas');
+  main.append(topo('Painel geral'), h('div', { class: 'filtros' }, busca, marcas), abas, quadro,
+    h('section', { class: 'grupo' }, h('div', { class: 'topo' }, h('h2', null, 'Encerradas'), mais), antigas));
+  main.querySelector('section').style.marginTop = '28px';
+  desenhar = () => {
+    const grupos = L.porMarca(E.faltas).sort((a, b) => a.nome.localeCompare(b.nome));
+    if (document.activeElement !== marcas) marcas.replaceChildren(h('option', { value: '' }, 'Todas as marcas'), ...grupos.map(g => h('option', { value: g.id }, `${g.nome} (${g.faltas.length})`)));
+    if (!grupos.some(g => g.id === E.marca)) E.marca = '';
+    marcas.value = E.marca;
+    const q = L.normalizar(E.busca);
+    const vis = E.faltas.filter(f => (!E.marca || L.idMarca(f.marca) === E.marca) && (!q || L.normalizar(`${f.nota} ${f.sku} ${f.produto}`).includes(q)));
+    const de = Object.fromEntries(ABERTAS.map(e => [e, vis.filter(f => f.etapa === e)]));
+    abas.replaceChildren(...ABERTAS.map(e => h('button', { 'aria-pressed': String(e === E.aba), onclick: () => { E.aba = e; desenhar(); } }, `${ETAPAS[e].nome} (${de[e].length})`)));
+    quadro.replaceChildren(...ABERTAS.map(e => h('section', { class: 'coluna' + (e === E.aba ? ' ativa' : '') },
+      h('div', null, h('h2', null, `${ETAPAS[e].nome} (${de[e].length})`), h('small', null, SETORES[ETAPAS[e].setor])),
+      de[e].map(f => h('button', { class: 'cartao', onclick: () => dialogoDetalhe(f) }, resumoCartao(f))),
+      !de[e].length && h('small', null, 'Nenhuma'))));
+  };
+  desenhar();
+}
+
+// ---------- Nova falta ----------
+let seq = 0;
+function telaNova(main) {
+  const nota = h('input', { id: 'nota', inputmode: 'numeric', maxlength: 30, required: true, autocomplete: 'off' });
+  const itens = h('div', { class: 'corpo' }), lista = [];
+  itens.style.display = 'grid'; itens.style.gap = '12px';
+
+  function novoItem() {
+    const n = ++seq, it = { produto: null, manual: false };
+    const busca = h('input', { id: `prod${n}`, autocomplete: 'off', placeholder: 'SKU ou parte do nome' });
+    const qtd = h('input', { id: `qtd${n}`, type: 'number', min: 1, max: 99999, step: 1, value: 1, required: true, inputmode: 'numeric' });
+    const sug = h('div', { class: 'sugestoes', hidden: true }), escolhido = h('div', { class: 'escolhido', hidden: true });
+    const sku = h('input', { maxlength: 60 }), nome = h('input', { maxlength: 200 }), marca = h('input', { maxlength: 80 });
+    const manual = h('div', { class: 'manual', hidden: true }, campo('SKU, se souber', sku), campo('Produto', nome), campo('Marca', marca));
+    const repetida = h('p', { class: 'atencao', hidden: true });
+    const conferir = () => {
+      const s = it.produto?.sku, igual = s && nota.value.trim() && E.faltas.some(f => f.sku === s && f.nota === nota.value.trim());
+      repetida.hidden = !igual; repetida.textContent = igual ? 'Já existe uma falta aberta deste produto nesta nota.' : '';
+    };
+    const escolher = p => {
+      it.produto = p; it.manual = false; manual.hidden = true; sug.hidden = true;
+      busca.value = p.sku; escolhido.hidden = false;
+      escolhido.replaceChildren(h('strong', null, p.nome), h('br'), `Marca: ${p.marca || 'não cadastrada'}`);
+      conferir();
+    };
+    const naoAchei = () => { it.manual = true; it.produto = null; sug.hidden = true; escolhido.hidden = true; manual.hidden = false; if (/\d/.test(busca.value)) sku.value = busca.value; else nome.value = busca.value; nome.focus(); };
+    busca.addEventListener('input', () => {
+      it.produto = null; escolhido.hidden = true; conferir();
+      const r = L.buscarProdutos(E.produtos, busca.value);
+      sug.hidden = busca.value.trim().length < 2;
+      sug.replaceChildren(...r.map(p => h('button', { type: 'button', onclick: () => escolher(p) }, p.nome, h('br'), h('small', null, [p.sku, p.marca].filter(Boolean).join(' · ')))),
+        h('button', { type: 'button', onclick: naoAchei }, 'Não encontrei: digitar manualmente'));
+    });
+    // Leitor de código de barras ou digitação completa: Enter escolhe o SKU exato.
+    busca.addEventListener('keydown', ev => {
+      if (ev.key !== 'Enter') return;
+      ev.preventDefault();
+      const r = L.buscarProdutos(E.produtos, busca.value);
+      if (r.length && (r.length === 1 || r[0].s === L.normalizar(busca.value))) escolher(r[0]);
+    });
+    nota.addEventListener('input', conferir);
+    const tirar = h('button', { type: 'button', class: 'link', onclick: () => {
+      if (lista.length === 1) return;
+      lista.splice(lista.indexOf(it), 1); el.remove();
+    } }, 'Remover item');
+    const el = h('div', { class: 'item' }, h('div', { class: 'campos' }, campo('Produto', busca), campo('Quantidade', qtd)), sug, escolhido, manual, repetida, h('div', null, tirar));
+    it.el = el;
+    it.ler = () => {
+      const quantidade = Number(qtd.value);
+      if (!Number.isInteger(quantidade) || quantidade < 1) throw new Aviso('Confira a quantidade.');
+      if (it.manual) {
+        if (!nome.value.trim()) throw new Aviso('Escreva o nome do produto.');
+        return { sku: sku.value.trim(), nome: nome.value.trim(), marca: marca.value.trim(), quantidade, foraCatalogo: true };
+      }
+      if (!it.produto) throw new Aviso('Escolha o produto na lista que aparece ao digitar.');
+      const { sku: s, nome: p, marca: m } = it.produto;
+      return { sku: s, nome: p, marca: m, quantidade, foraCatalogo: false };
+    };
+    lista.push(it); itens.append(el);
+  }
+  novoItem();
+  const obs = h('textarea', { id: 'obs', maxlength: 500, rows: 2 });
+  const botao = h('button', { class: 'forte', type: 'submit' }, 'Registrar falta');
+  main.append(topo('Nova falta'), h('form', { class: 'painel estreito', onsubmit: ev => {
+    ev.preventDefault();
+    executar(botao, async () => {
+      const n = nota.value.trim();
+      if (!n) throw new Aviso('Digite o número da nota.');
+      const prontos = lista.map(it => [it, { ...it.ler(), observacao: obs.value.trim() }]);
+      const r = await Promise.allSettled(prontos.map(([, d]) => criarFalta(n, d)));
+      r.forEach((x, i) => { if (x.status === 'fulfilled') { lista.splice(lista.indexOf(prontos[i][0]), 1); prontos[i][0].el.remove(); } });
+      const falhas = r.filter(x => x.status === 'rejected');
+      if (falhas.length) throw r.length === falhas.length ? falhas[0].reason : new Aviso('Alguns itens não foram salvos. Eles continuam na tela; tente de novo.');
+      avisar(r.length === 1 ? 'Falta enviada para compras.' : `${r.length} faltas enviadas para compras.`);
+      nota.value = ''; obs.value = ''; novoItem(); nota.focus();
+    });
+  } }, campo('Número da nota', nota), itens, h('div', null, h('button', { type: 'button', onclick: novoItem }, 'Adicionar outro produto')),
+    campo('Observação (não escreva dados do cliente)', obs), botao));
+  nota.focus();
+}
+
+// ---------- Ações ----------
+function camposPrevisao() {
+  const data = h('input', { type: 'date', min: L.dataLocal(new Date()), required: true });
+  const sem = h('input', { type: 'checkbox', onchange: () => { data.disabled = sem.checked; if (sem.checked) data.value = ''; } });
+  return { el: [campo('Data prevista de chegada', data), h('label', { class: 'marcar' }, sem, 'Sem previsão')], ler: () => sem.checked ? null : data.value };
+}
+
+function formulario(titulo, conteudo, rotulo, enviar) {
+  const ok = h('button', { class: 'forte', type: 'submit' }, rotulo);
+  const d = abrirDialogo(titulo, h('form', { onsubmit: async ev => {
+    ev.preventDefault();
+    if (await executar(ok, enviar)) d.close();
+  } }, conteudo, h('div', { class: 'linha' }, ok, h('button', { type: 'button', onclick: () => d.close() }, 'Voltar'))));
+  return d;
+}
+
+function dialogoAcao(f, acao) {
+  const comData = acao === 'previsao_informada' || acao === 'previsao_alterada';
+  const prev = comData && camposPrevisao();
+  const obs = h('textarea', { maxlength: 400, rows: 2 });
+  formulario(ACOES[acao].botao, [
+    h('p', null, h('strong', null, `Nota ${f.nota}`), h('br'), `${f.produto} · ${f.quantidade} un.`),
+    (comData || f.etapa === 'cliente') && prazo(f.marca), prev && prev.el,
+    campo('Observação, se precisar (não escreva dados do cliente)', obs),
+    h('small', null, ETAPAS[ACOES[acao].para].aberta ? `Vai para: ${SETORES[ETAPAS[ACOES[acao].para].setor]}, em "${ETAPAS[ACOES[acao].para].nome}".` : 'Esta falta será encerrada.')
+  ], 'Confirmar', async () => {
+    await mudar(f, acao, { previsao: prev ? prev.ler() : null, detalhe: obs.value.trim() });
+    avisar('Registrado.');
+  });
+}
+
+function dialogoLote(g) {
+  const prev = camposPrevisao();
+  const marcados = g.faltas.map(f => [f, h('input', { type: 'checkbox', checked: true })]);
+  formulario(`Previsão para ${g.nome}`, [prazo(g.nome),
+    h('div', { class: 'escolhas' }, marcados.map(([f, c]) => h('label', { class: 'marcar' }, c, `Nota ${f.nota} · ${f.produto} · ${f.quantidade} un.`))), prev.el
+  ], 'Aplicar aos marcados', async () => {
+    const alvo = marcados.filter(([, c]) => c.checked).map(([f]) => f);
+    if (!alvo.length) throw new Aviso('Marque pelo menos um item.');
+    const r = await Promise.allSettled(alvo.map(f => mudar(f, 'previsao_informada', { previsao: prev.ler() })));
+    const falhas = r.filter(x => x.status === 'rejected');
+    if (falhas.length === r.length) throw falhas[0].reason;
+    avisar(falhas.length ? `${r.length - falhas.length} de ${r.length} atualizados. Os outros continuam na fila.` : `${r.length} itens atualizados.`, falhas.length > 0);
+  });
+}
+
+const zap = (rotulo, texto) => h('button', { onclick: () => window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener') }, rotulo);
+function mensagens(f) {
+  const item = `${f.produto}${f.sku ? ` (SKU ${f.sku})` : ''}, ${f.quantidade} un.`;
+  return [
+    ETAPAS[f.etapa].aberta && zap(`WhatsApp: avisar ${SETORES[ETAPAS[f.etapa].setor].toLowerCase()}`,
+      `Falta de estoque\nNota: ${f.nota}\nProduto: ${item}\nEtapa: ${ETAPAS[f.etapa].nome}${f.previsao ? `\nPrevisão: ${L.dataBR(f.previsao)}` : ''}`),
+    f.etapa === 'cliente' && zap('WhatsApp: mensagem ao cliente',
+      `Olá! Sobre o pedido da nota ${f.nota}: o produto ${f.produto} está em falta no momento. ` +
+      (f.previsao ? `A previsão de chegada é ${L.dataBR(f.previsao)}. Você pode aguardar?` : 'Ainda não temos previsão de chegada. Você prefere aguardar ou cancelar?'))
+  ];
+}
+
+function dialogoDetalhe(f) {
+  const lista = h('ul', { class: 'historico' }, h('li', null, 'Carregando histórico…'));
+  const texto = h('input', { maxlength: 400, 'aria-label': 'Comentário', placeholder: 'Comentário (sem dados do cliente)' });
+  const d = abrirDialogo(`Nota ${f.nota}`, [
+    h('dl', { class: 'dados' }, [['Produto', f.produto], ['SKU', f.sku || 'não informado'], ['Marca', f.marca || 'não informada'], ['Quantidade', f.quantidade],
+      ['Etapa', ETAPAS[f.etapa].nome], ['Previsão', f.respondidaEm ? L.dataBR(f.previsao) : 'aguardando compras'], ['Observação', f.observacao]]
+      .filter(x => x[1] !== '').map(([a, b]) => [h('dt', null, a), h('dd', null, String(b))])),
+    f.foraCatalogo && h('div', null, h('span', { class: 'selo' }, 'Produto fora do catálogo')),
+    prazo(f.marca),
+    h('div', { class: 'linha' }, botoes(f).map(b => { b.addEventListener('click', () => d.close()); return b; }), mensagens(f)),
+    h('h3', null, 'Histórico'), lista,
+    f.aberta && h('form', { class: 'comentar', onsubmit: ev => {
+      ev.preventDefault();
+      if (!texto.value.trim()) return;
+      executar(ev.submitter, async () => { await mudar(f, 'comentario', { detalhe: texto.value.trim() }); avisar('Comentário salvo.'); d.close(); });
+    } }, texto, h('button', { type: 'submit' }, 'Comentar')),
+    h('div', { class: 'linha' }, h('button', { onclick: () => d.close() }, 'Fechar'),
+      f.aberta && E.perfil.admin && h('button', { class: 'perigo', onclick: () => { d.close(); dialogoAcao(f, 'anulada'); } }, 'Anular registro'))
+  ]);
+  getDocs(query(collection(db, 'faltas', f.id, 'historico'), orderBy('versao'))).then(s => {
+    lista.replaceChildren(...s.docs.map(x => x.data()).map(r => h('li', null, h('strong', null, r.nome), ` ${ACOES[r.acao]?.feito || r.acao}`,
+      r.detalhe && [': ', r.detalhe], h('br'), h('small', null, hora(r.criadoEm)?.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) || ''))));
+  }).catch(e => lista.replaceChildren(h('li', null, traduzir(e))));
+}
+
+// ---------- Resumo ----------
+const MAXIMO = 3000; // cada registro lido conta no limite gratuito do dia
+function telaResumo(main) {
+  const dias = h('select', { 'aria-label': 'Período', onchange: () => buscar() }, [['30', 'Últimos 30 dias'], ['7', 'Últimos 7 dias'], ['90', 'Últimos 90 dias'], ['365', 'Último ano']].map(([v, t]) => h('option', { value: v }, t)));
+  const corpo = h('div'); let faltas = [];
+  const baixar = h('button', { onclick: () => {
+    const dt = d => d ? d.toLocaleString('pt-BR') : '';
+    const csv = L.paraCSV([['Nota', 'SKU', 'Produto', 'Marca', 'Quantidade', 'Etapa', 'Registrada em', 'Registrada por', 'Compras respondeu em', 'Primeira previsão', 'Previsão atual', 'Chegou em', 'Encerrada em', 'Observação'],
+      ...faltas.map(f => [f.nota, f.sku, f.produto, f.marca, f.quantidade, ETAPAS[f.etapa].nome, dt(f.criadoEm), f.criadoNome, dt(f.respondidaEm), f.primeiraPrevisao ? L.dataBR(f.primeiraPrevisao) : '', f.previsao ? L.dataBR(f.previsao) : '', dt(f.chegouEm), dt(f.fechadaEm), f.observacao])]);
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    h('a', { href: url, download: `faltas-${L.dataLocal(new Date())}.csv` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } }, 'Baixar cópia (CSV)');
+  main.append(topo('Resumo', dias, baixar), corpo);
+
+  async function buscar() {
+    corpo.replaceChildren(h('p', { class: 'vazio' }, 'Carregando…'));
+    const de = new Date(); de.setDate(de.getDate() - Number(dias.value));
+    try {
+      faltas = (await getDocs(query(collection(db, 'faltas'), where('criadoEm', '>=', de), orderBy('criadoEm', 'desc'), limit(MAXIMO)))).docs.map(lerFalta);
+      mostrar();
+    } catch (e) { corpo.replaceChildren(h('p', { class: 'erro' }, traduzir(e))); }
+  }
+  const numero = (v, t) => h('div', null, h('strong', null, v), h('span', null, t));
+  const barras = (titulo, linhas, valor, dica) => {
+    const max = Math.max(1, ...linhas.map(l => l[1]));
+    return h('section', { class: 'painel' }, h('h2', null, titulo), !linhas.length && h('p', { class: 'suave' }, 'Sem registros no período.'),
+      linhas.map(([n, v, extra]) => { const i = h('i'); i.style.width = `${100 * v / max}%`;
+        return h('div', { class: 'barra' }, h('div', { class: 'rotulo' }, h('span', null, n), h('strong', null, valor(v))), h('div', { class: 'trilho' }, i), extra && h('small', null, extra)); }));
+  };
+  function mostrar() {
+    const agora = new Date(), r = L.resumir(faltas, agora, ALERTAS, EXPEDIENTE);
+    const paradas = E.faltas.filter(f => L.alerta(f, agora, ALERTAS, EXPEDIENTE) === 'vermelho').length;
+    const pl = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+    const extra = x => [x.atrasos && pl(x.atrasos, 'atraso', 'atrasos'), x.cancelados && pl(x.cancelados, 'cancelamento', 'cancelamentos')].filter(Boolean).join(' · ');
+    corpo.replaceChildren(faltas.length === MAXIMO ? h('p', { class: 'atencao' }, `Período muito grande: mostrando os ${MAXIMO.toLocaleString('pt-BR')} registros mais recentes.`) : '', h('div', { class: 'numeros' },
+      numero(E.faltas.length, 'abertas agora'), numero(paradas, 'atrasadas agora'), numero(r.total, 'registradas no período'),
+      numero(r.respostaMedia == null ? 'sem dados' : `${r.respostaMedia.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`, 'resposta de compras, em horas de expediente'),
+      numero(r.cancelamentos == null ? 'sem dados' : `${Math.round(100 * r.cancelamentos)}%`, 'das encerradas foram canceladas')),
+      barras('Abertas agora, por setor', ['separacao', 'compras', 'atendimento'].map(s => [SETORES[s], E.faltas.filter(f => ETAPAS[f.etapa].setor === s).length]), v => v),
+      h('div', { class: 'duas' },
+        barras('Marcas que mais faltam', r.marcas.map(x => [x.nome, x.faltas, extra(x)]), v => pl(v, 'falta', 'faltas')),
+        barras('Produtos que mais faltam', r.produtos.map(x => [x.nome, x.faltas, pl(x.unidades, 'unidade', 'unidades')]), v => pl(v, 'falta', 'faltas'))));
+  }
+  buscar();
+}
+
+// ---------- Produtos ----------
+function telaProdutos(main) {
+  const situacao = h('p'), fora = h('div'), previa = h('div');
+  const arquivo = h('input', { type: 'file', accept: '.csv,text/csv,.txt', onchange: async () => {
+    const f = arquivo.files[0]; if (!f) return;
+    try { mostrarPrevia(L.analisarCatalogo(L.decodificar(await f.arrayBuffer()))); }
+    catch (e) { previa.replaceChildren(h('p', { class: 'erro' }, e.message)); }
+  } });
+  function mostrarPrevia({ itens, marcas, avisos: a }) {
+    const linhas = [
+      a.repetidos.length && `${a.repetidos.length} SKU repetidos; vale a última linha de cada um. Ex.: ${a.repetidos.slice(0, 5).join(', ')}`,
+      a.semSku && `${a.semSku} linhas sem SKU foram ignoradas.`, a.semNome && `${a.semNome} linhas sem nome foram ignoradas.`,
+      a.semMarca && `${a.semMarca} produtos estão sem marca.`,
+      a.cientifico.length && `${a.cientifico.length} SKU foram estragados pelo Excel (ex.: ${a.cientifico[0]}). Formate a coluna como Texto e salve de novo.`,
+      a.marcasUnificadas.length && `Marcas escritas de formas diferentes foram unidas. Ex.: ${a.marcasUnificadas.slice(0, 3).map(m => m.join(' / ')).join('; ')}`
+    ].filter(Boolean);
+    previa.replaceChildren(h('div', { class: 'painel' },
+      h('h2', null, `${itens.length.toLocaleString('pt-BR')} produtos, ${marcas.toLocaleString('pt-BR')} marcas`),
+      linhas.map(t => h('p', { class: 'atencao' }, t)),
+      h('div', null, h('strong', null, 'Primeiros produtos do arquivo'), itens.slice(0, 5).map(i => h('div', { class: 'suave' }, i.filter(Boolean).join(' · ')))),
+      h('p', null, 'Ao salvar, esta lista substitui a atual. As faltas já registradas não mudam.'),
+      h('div', null, h('button', { class: 'forte', disabled: !itens.length, onclick: ev => executar(ev.target, async () => {
+        const versao = 'v' + Date.now().toString(36), blocos = L.emBlocos(itens), anterior = E.catalogo;
+        for (let i = 0; i < blocos.length; i++) await setDoc(doc(db, 'catalogo', `${versao}-${i}`), { itens: blocos[i] });
+        await setDoc(doc(db, 'config', 'catalogo'), { versao, blocos: blocos.length, total: itens.length, em: serverTimestamp() });
+        if (anterior) { const b = writeBatch(db); for (let i = 0; i < anterior.blocos; i++) b.delete(doc(db, 'catalogo', `${anterior.versao}-${i}`)); await b.commit(); }
+        avisar('Catálogo atualizado.'); previa.replaceChildren(); arquivo.value = '';
+      }) }, 'Salvar catálogo'))));
+  }
+  main.append(topo('Produtos'), h('div', { class: 'painel estreito' }, situacao,
+    campo('Importar arquivo CSV com as colunas SKU, Nome e Marca', arquivo),
+    h('small', null, 'No Excel: Arquivo > Salvar como > CSV UTF-8. Não inclua custo nem preço.')), h('br'), previa, fora);
+  desenhar = () => {
+    situacao.textContent = E.catalogo ? `Catálogo atual: ${E.catalogo.total.toLocaleString('pt-BR')} produtos.` : 'Nenhum catálogo importado ainda.';
+    const f = E.faltas.filter(x => x.foraCatalogo);
+    fora.replaceChildren(...(f.length ? [h('h2', null, 'Faltas abertas com produto fora do catálogo'), h('br'), h('div', { class: 'lista' }, f.map(cartao))] : []));
+  };
+  desenhar();
+}
+
+// ---------- Equipe ----------
+async function criarConta(usuario, senha, dados, anterior) {
+  // Uma segunda conexão cria a conta sem derrubar o acesso de quem administra.
+  const app2 = initializeApp(config, 'nova-conta-' + Date.now()), auth2 = getAuth(app2);
+  if (teste) connectAuthEmulator(auth2, 'http://127.0.0.1:9099', { disableWarnings: true });
+  try {
+    const email = `${usuario}.${Date.now().toString(36)}@${DOMINIO_INTERNO}`;
+    const { user } = await createUserWithEmailAndPassword(auth2, email, senha);
+    try {
+      await runTransaction(db, async tx => {
+        const refL = doc(db, 'logins', usuario), l = await tx.get(refL);
+        if (!anterior && l.exists()) throw new Aviso('Este usuário já existe.');
+        tx.set(doc(db, 'perfis', user.uid), { ...dados, usuario, ativo: true });
+        tx.set(refL, { email, uid: user.uid });
+        if (anterior) tx.update(doc(db, 'perfis', anterior), { ativo: false, substituido: true });
+      });
+    } catch (e) { await deleteUser(user).catch(() => {}); throw e; }
+  } finally { await deleteApp(app2); }
+}
+
+function telaEquipe(main) {
+  const lista = h('div', { class: 'painel' });
+  const opcoes = atual => h('select', null, ['separacao', 'compras', 'atendimento'].map(s => h('option', { value: s, selected: s === atual }, SETORES[s])));
+  const campoSenha = () => h('input', { type: 'text', minlength: 8, maxlength: 60, required: true, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+
+  function nova() {
+    const nome = h('input', { maxlength: 60, required: true, autocomplete: 'off' });
+    const usuario = h('input', { required: true, pattern: '[a-z0-9._\\-]{3,30}', title: 'De 3 a 30 letras minúsculas, números, ponto ou traço', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' });
+    const senha = campoSenha(), setor = opcoes();
+    formulario('Novo acesso', [campo('Nome', nome), campo('Usuário (sem espaço nem acento)', usuario), campo('Senha (mínimo 8 caracteres)', senha), campo('Setor', setor),
+      h('small', null, 'Anote a senha: depois de salva, ela não pode ser vista de novo, só trocada.')], 'Criar acesso', async () => {
+      await criarConta(usuario.value, senha.value, { nome: nome.value.trim(), setor: setor.value, admin: false });
+      avisar('Acesso criado.');
+    });
+  }
+  function trocar(p) {
+    const senha = campoSenha();
+    formulario(`Nova senha de ${p.nome}`, [campo('Nova senha (mínimo 8 caracteres)', senha), h('small', null, 'A senha antiga para de funcionar na hora. O usuário continua o mesmo.')], 'Trocar senha', async () => {
+      await criarConta(p.usuario, senha.value, { nome: p.nome, setor: p.setor, admin: p.admin }, p.uid);
+      avisar('Senha trocada.');
+    });
+  }
+  function editar(p) {
+    const nome = h('input', { maxlength: 60, required: true, value: p.nome }), setor = opcoes(p.setor);
+    formulario('Editar acesso', [campo('Nome', nome), campo('Setor', setor)], 'Salvar', async () => {
+      await setDoc(doc(db, 'perfis', p.uid), { nome: nome.value.trim(), setor: setor.value }, { merge: true });
+      avisar('Acesso atualizado.');
+    });
+  }
+  main.append(topo('Equipe', h('button', { class: 'forte', onclick: nova }, 'Novo acesso')), lista);
+  pararTela = onSnapshot(collection(db, 'perfis'), s => {
+    const pessoas = s.docs.map(d => ({ uid: d.id, ...d.data() })).filter(p => !p.substituido).sort((a, b) => b.ativo - a.ativo || a.nome.localeCompare(b.nome));
+    lista.replaceChildren(...pessoas.map(p => h('div', { class: 'pessoa' + (p.ativo ? '' : ' inativa') },
+      h('div', null, h('strong', null, p.nome), h('br'), h('small', null, [p.usuario, p.admin ? 'Administração' : SETORES[p.setor], !p.ativo && 'desativado'].filter(Boolean).join(' · '))),
+      p.uid === E.perfil.uid ? h('small', null, 'Você') : h('div', { class: 'linha' },
+        p.ativo && h('button', { onclick: () => editar(p) }, 'Editar'), p.ativo && p.usuario && h('button', { onclick: () => trocar(p) }, 'Trocar senha'),
+        h('button', { class: p.ativo ? 'perigo' : '', onclick: ev => executar(ev.target, () => setDoc(doc(db, 'perfis', p.uid), { ativo: !p.ativo }, { merge: true })) }, p.ativo ? 'Desativar' : 'Reativar')))));
+  }, e => { if (E.perfil) avisar(traduzir(e), true); });
+}
+
+iniciar();

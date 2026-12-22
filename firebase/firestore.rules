@@ -1,0 +1,150 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Quem é a pessoa ----------
+    function perfil() {
+      return get(/databases/$(database)/documents/perfis/$(request.auth.uid)).data;
+    }
+    function ativo() { return request.auth != null && perfil().ativo == true; }
+    function admin() { return ativo() && perfil().admin == true; }
+    function doSetor(s) { return ativo() && (perfil().admin == true || perfil().setor == s); }
+
+    function texto(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+    function dataOuVazio(v) { return v == null || (v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')); }
+
+    // ---------- Logins e perfis ----------
+    // Lido antes de entrar, só pelo nome exato. Listar é proibido.
+    match /logins/{usuario} {
+      allow get: if true;
+      allow list: if admin();
+      allow write: if admin();
+    }
+
+    match /perfis/{uid} {
+      allow get: if request.auth != null && (request.auth.uid == uid || admin());
+      allow list: if admin();
+      // O admin não pode desativar nem rebaixar a própria conta por engano.
+      allow create, update: if admin() && request.auth.uid != uid
+        && texto(request.resource.data.nome, 1, 60)
+        && request.resource.data.setor in ['separacao', 'compras', 'atendimento', 'geral']
+        && request.resource.data.admin is bool
+        && request.resource.data.ativo is bool;
+      allow delete: if false;
+    }
+
+    // ---------- Catálogo ----------
+    match /config/{doc} {
+      allow read: if ativo();
+      allow write: if admin();
+    }
+    match /catalogo/{bloco} {
+      allow read: if ativo();
+      allow write: if admin();
+    }
+
+    // ---------- Faltas ----------
+    match /faltas/{id} {
+      function novo() { return request.resource.data; }
+      function registro() {
+        return getAfter(/databases/$(database)/documents/faltas/$(id)/historico/$(string(request.resource.data.versao))).data;
+      }
+      // acao: [setor, etapa de saída, etapa de chegada, campos que pode mudar]
+      function passos() {
+        return {
+          'previsao_informada':  ['compras', 'previsao', 'cliente', ['previsao', 'primeiraPrevisao', 'respondidaEm']],
+          'previsao_alterada':   ['compras', 'chegada', 'cliente', ['previsao', 'primeiraPrevisao']],
+          'chegou':              ['compras', 'chegada', 'envio', ['chegouEm']],
+          'cliente_aguarda':     ['atendimento', 'cliente', 'chegada', []],
+          'cliente_nao_aguarda': ['atendimento', 'cliente', 'devolucao', []],
+          'devolvido':           ['atendimento', 'devolucao', 'cancelado', ['aberta', 'fechadaEm']],
+          'enviado':             ['separacao', 'envio', 'finalizado', ['aberta', 'fechadaEm']]
+        };
+      }
+      function fechou(n) { return n.aberta == false && n.fechadaEm == request.time; }
+      function extras(acao, n, o) {
+        return acao in ['cliente_aguarda', 'cliente_nao_aguarda']
+          || (acao == 'chegou' && n.chegouEm == request.time)
+          || (acao in ['enviado', 'devolvido'] && fechou(n))
+          || (acao in ['previsao_informada', 'previsao_alterada']
+            && dataOuVazio(n.previsao)
+            && n.primeiraPrevisao == (o.primeiraPrevisao != null ? o.primeiraPrevisao : n.previsao)
+            && (acao == 'previsao_alterada' || n.respondidaEm == request.time));
+      }
+      function mudancaValida() {
+        let n = request.resource.data;
+        let o = resource.data;
+        let p = perfil();
+        let acao = registro().acao;
+        let campos = n.diff(o).affectedKeys();
+        return p.ativo == true && o.aberta == true && n.versao == o.versao + 1 && (
+          (acao == 'comentario' && campos.hasOnly(['versao']))
+          || (acao == 'anulada' && p.admin == true && n.etapa == 'anulada' && n.etapaDesde == request.time
+            && campos.hasOnly(['etapa', 'etapaDesde', 'versao', 'aberta', 'fechadaEm']) && fechou(n))
+          || (acao in passos() && passoValido(passos()[acao], acao, n, o, p, campos)));
+      }
+      function passoValido(r, acao, n, o, p, campos) {
+        return (p.admin == true || p.setor == r[0]) && o.etapa == r[1] && n.etapa == r[2]
+          && n.etapaDesde == request.time
+          && campos.hasOnly(r[3].concat(['etapa', 'etapaDesde', 'versao']))
+          && extras(acao, n, o);
+      }
+
+      allow read: if ativo();
+
+      allow create: if doSetor('separacao')
+        && novo().keys().hasOnly(['nota', 'sku', 'produto', 'marca', 'quantidade', 'observacao', 'foraCatalogo',
+             'etapa', 'aberta', 'etapaDesde', 'versao', 'criadoPor', 'criadoNome', 'criadoEm',
+             'previsao', 'primeiraPrevisao', 'respondidaEm', 'chegouEm'])
+        && texto(novo().nota, 1, 30) && texto(novo().sku, 0, 60)
+        && texto(novo().produto, 1, 200) && texto(novo().marca, 0, 80)
+        && texto(novo().observacao, 0, 500)
+        && novo().quantidade is int && novo().quantidade >= 1 && novo().quantidade <= 99999
+        && novo().foraCatalogo is bool
+        && novo().etapa == 'previsao' && novo().aberta == true && novo().versao == 1
+        && novo().previsao == null && novo().primeiraPrevisao == null
+        && novo().respondidaEm == null && novo().chegouEm == null
+        && novo().criadoPor == request.auth.uid && novo().criadoNome == perfil().nome
+        && novo().criadoEm == request.time && novo().etapaDesde == request.time
+        && registro().acao == 'criada';
+
+      allow update: if request.auth != null && mudancaValida();
+      allow delete: if false;
+
+      match /historico/{versao} {
+        function reg() { return request.resource.data; }
+        function depois() { return getAfter(/databases/$(database)/documents/faltas/$(id)).data; }
+
+        allow read: if ativo();
+        allow create: if ativo()
+          && reg().keys().hasOnly(['versao', 'acao', 'etapaDe', 'etapaPara', 'detalhe', 'usuario', 'nome', 'criadoEm'])
+          && string(reg().versao) == versao
+          && depois().versao == reg().versao
+          && reg().etapaPara == depois().etapa
+          && (reg().versao == 1 ? reg().etapaDe == null
+              : reg().etapaDe == get(/databases/$(database)/documents/faltas/$(id)).data.etapa)
+          && texto(reg().detalhe, 0, 500)
+          && reg().usuario == request.auth.uid && reg().nome == perfil().nome
+          && reg().criadoEm == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------- Prazo real das marcas ----------
+    // Só muda junto com um "Produto chegou".
+    match /marcas/{id} {
+      function m() { return request.resource.data; }
+      function f() { return getAfter(/databases/$(database)/documents/faltas/$(m().ultimaFalta)).data; }
+      allow read: if ativo();
+      allow create, update: if doSetor('compras')
+        && m().keys().hasOnly(['nome', 'chegadas', 'somaDias', 'comPrevisao', 'atrasos', 'somaAtraso', 'ultimaFalta'])
+        && m().chegadas == (resource == null ? 0 : resource.data.chegadas) + 1
+        && m().somaDias is number && m().somaDias >= (resource == null ? 0 : resource.data.somaDias)
+        && m().somaAtraso is number && m().somaAtraso >= (resource == null ? 0 : resource.data.somaAtraso)
+        && m().comPrevisao is int && m().comPrevisao <= m().chegadas
+        && m().atrasos is int && m().atrasos <= m().comPrevisao
+        && f().chegouEm == request.time && f().marca == m().nome;
+      allow delete: if false;
+    }
+  }
+}

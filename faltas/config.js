@@ -1,0 +1,17 @@
+// Identificação pública do projeto no Firebase (não é senha: quem protege os dados são as regras).
+// Copie os valores de: Firebase > Configurações do projeto > Seus aplicativos.
+export const firebaseConfig = {
+  apiKey: "",
+  authDomain: "",
+  projectId: "",
+  appId: ""
+};
+
+// Alertas nas etapas "Verificar previsão" e "Falar com o cliente", em horas de expediente.
+export const ALERTAS = { amarelo: 2, vermelho: 4 };
+
+// Só este horário conta para os alertas. Dias: 0 = domingo ... 6 = sábado.
+export const EXPEDIENTE = { inicio: 8, fim: 18, dias: [1, 2, 3, 4, 5] };
+
+// Final do endereço interno e fictício que o Firebase exige. A equipe não vê isto.
+export const DOMINIO_INTERNO = "painel-faltas.invalid";

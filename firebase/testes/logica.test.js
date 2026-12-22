@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as L from '../../faltas/logica.js';
+
+const exp = { inicio: 8, fim: 18, dias: [1, 2, 3, 4, 5] }, lim = { amarelo: 2, vermelho: 4 };
+
+test('horas de expediente ignoram noite e fim de semana', () => {
+  assert.equal(L.horasUteis(new Date(2026, 11, 18, 17), new Date(2026, 11, 21, 9), exp), 2); // sexta 17h a segunda 9h
+  assert.equal(L.horasUteis(new Date(2026, 11, 19, 10), new Date(2026, 11, 20, 10), exp), 0);
+});
+test('alertas', () => {
+  const f = { etapa: 'previsao', etapaDesde: new Date(2026, 11, 21, 9) };
+  assert.equal(L.alerta(f, new Date(2026, 11, 21, 10, 59), lim, exp), '');
+  assert.equal(L.alerta(f, new Date(2026, 11, 21, 11), lim, exp), 'amarelo');
+  assert.equal(L.alerta(f, new Date(2026, 11, 21, 13), lim, exp), 'vermelho');
+  const c = { etapa: 'chegada', previsao: '2026-12-21' };
+  assert.equal(L.alerta(c, new Date(2026, 11, 21, 23), lim, exp), '');
+  assert.equal(L.alerta(c, new Date(2026, 11, 22, 0, 1), lim, exp), 'vermelho');
+});
+test('CSV: separadores, aspas, acentos e zeros à esquerda', () => {
+  assert.deepEqual(L.lerCSV('\ufeffa;b\r\n"x;1";"diz ""oi"""\r\n'), [['a', 'b'], ['x;1', 'diz "oi"']]);
+  const r = L.analisarCatalogo('SKU,Nome,Marca\n00123,Lâmpada,Philips\n,sem,x\n9,,x\n');
+  assert.deepEqual(r.itens, [['00123', 'Lâmpada', 'Philips']]);
+  assert.equal(r.avisos.semSku, 1); assert.equal(r.avisos.semNome, 1);
+  assert.equal(L.decodificar(new Uint8Array([0x4c, 0xe2, 0x6d])), 'Lâm');
+});
+test('catálogo: repetidos, marcas iguais e SKU estragado', () => {
+  const r = L.analisarCatalogo('Código;Descrição;Marca\n1;A;NIKE\n2;B;Nike\n3;C;Nike\n1;A2;nike\n7,89E+12;D;\n');
+  assert.equal(r.itens.length, 4);
+  assert.deepEqual(r.itens[0], ['1', 'A2', 'Nike']);
+  assert.deepEqual(r.avisos.repetidos, ['1']); assert.equal(r.avisos.semMarca, 1);
+  assert.deepEqual(r.avisos.cientifico, ['7,89E+12']);
+  assert.equal(r.avisos.marcasUnificadas.length, 1);
+  assert.throws(() => L.analisarCatalogo('a;b\n1;2'), /SKU, Nome e Marca/);
+});
+test('20 mil produtos: blocos abaixo de 1 MB e busca rápida', () => {
+  const itens = Array.from({ length: 20000 }, (_, i) => [String(i).padStart(6, '0'), `Produto de iluminação número ${i} ção`.repeat(2), 'Marca ' + i % 50]);
+  const b = L.emBlocos(itens);
+  assert.ok(b.every(x => Buffer.byteLength(x) < 1e6)); assert.deepEqual(b.flatMap(x => JSON.parse(x)), itens);
+  const idx = L.indexar(itens), t = performance.now();
+  assert.equal(L.buscarProdutos(idx, '000042')[0].sku, '000042');
+  assert.ok(L.buscarProdutos(idx, 'iluminacao 777').length > 0);
+  assert.ok(performance.now() - t < 200);
+});
+test('lista da marca soma o mesmo SKU', () => {
+  const t = L.listaDaMarca('Philips', [{ sku: '1', produto: 'A', quantidade: 2 }, { sku: '1', produto: 'A', quantidade: 3 }, { sku: '2', produto: 'B', quantidade: 1 }]);
+  assert.match(t, /1 - A: 5 un\./); assert.match(t, /2 - B: 1 un\./);
+});
+test('prazo real da marca', () => {
+  assert.match(L.prazoDaMarca({ chegadas: 4 }), /poucos dados/);
+  assert.equal(L.prazoDaMarca({ chegadas: 5, somaDias: 40, comPrevisao: 5, atrasos: 2, somaAtraso: 6 }),
+    'Prazo real da marca: 8 dias em média; atrasou em 40% das vezes (3 dias)');
+});
+test('CSV baixado não executa fórmula no Excel', () => {
+  assert.match(L.paraCSV([['=1+1', 5, 'a"b']]), /"'=1\+1";"5";"a""b"/);
+});
+test('resumo', () => {
+  const d = new Date(2026, 11, 21, 9), base = { quantidade: 1, sku: '1', produto: 'A', marca: 'X', criadoEm: d, aberta: false };
+  const r = L.resumir([{ ...base, etapa: 'finalizado', respondidaEm: new Date(2026, 11, 21, 12), primeiraPrevisao: '2026-12-22', chegouEm: new Date(2026, 11, 24) },
+    { ...base, etapa: 'cancelado', marca: 'x' }, { ...base, etapa: 'anulada' }], new Date(2026, 11, 25), lim, exp);
+  assert.equal(r.total, 2); assert.equal(r.respostaMedia, 3); assert.equal(r.cancelamentos, .5);
+  assert.deepEqual(r.marcas, [{ nome: 'X', faltas: 2, unidades: 2, cancelados: 1, atrasos: 1 }]);
+});

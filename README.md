@@ -1,1 +1,51 @@
 # meu-organizador
+
+- `organizador.html`: organizador pessoal.
+- `faltas/`: painel de faltas de estoque (separação, compras e atendimento).
+
+## Painel de faltas: como colocar no ar
+
+Tudo no plano gratuito (Spark) do Firebase, que não pede cartão. **Não ative o plano Blaze.**
+
+### 1. Criar o projeto
+1. Entre em <https://console.firebase.google.com> e crie um projeto (ex.: `faltas-estoque`). O Google Analytics pode ficar desligado.
+2. **Authentication** > Começar > **E-mail/senha** > Ativar. Não ative "link por e-mail".
+3. **Firestore Database** > Criar banco de dados > edição Standard > local `southamerica-east1 (São Paulo)` > **modo de produção**.
+4. Em Firestore > **Regras**, apague tudo, cole o conteúdo de `firebase/firestore.rules` e clique em **Publicar**.
+
+### 2. Criar a conta de administração
+1. **Authentication** > Usuários > Adicionar usuário: use um e-mail seu, de verdade, e uma senha forte. É o único acesso com e-mail; serve para você recuperar a senha.
+2. Copie o **UID** que aparece ao lado do usuário.
+3. **Firestore** > Dados > Iniciar coleção `perfis`. Em "ID do documento", cole o UID. Crie os campos:
+
+| Campo | Tipo | Valor |
+|---|---|---|
+| `nome` | string | seu nome |
+| `setor` | string | `geral` |
+| `admin` | boolean | `true` |
+| `ativo` | boolean | `true` |
+
+### 3. Ligar a página ao projeto
+1. Configurações do projeto (engrenagem) > Seus aplicativos > **Web** (`</>`) > registre com qualquer nome, sem Hosting.
+2. Copie `apiKey`, `authDomain`, `projectId` e `appId` para `faltas/config.js`. Esses valores são públicos por natureza. **Nunca** coloque aqui senha nem arquivo de "conta de serviço".
+
+### 4. Publicar
+O GitHub Pages publica a branch configurada em Settings > Pages. O painel fica no endereço do site, terminando em `/faltas/`.
+
+### 5. Começar a usar
+1. Entre com o e-mail de administração.
+2. **Produtos**: importe o CSV com SKU, Nome e Marca (sem custo nem preço).
+3. **Equipe**: crie os acessos. Um por pessoa é melhor, porque o histórico mostra quem fez.
+4. Teste com uma falta de cada tipo, usando dois aparelhos, antes de deixar o grupo.
+
+## Ajustes
+Em `faltas/config.js`: horas dos alertas e horário de expediente (padrão: segunda a sexta, 8h às 18h). Só o expediente conta para os alertas.
+
+## Limites
+- Gratuito por dia: 50 mil leituras e 20 mil gravações. Passando disso, o painel para até a cota renovar. O consumo aparece em Firestore > Uso.
+- Guarde uma cópia toda semana em **Resumo > Baixar cópia (CSV)**.
+- O som só toca com a página aberta e depois do primeiro toque nela.
+- Este repositório é público: não envie para ele a lista de produtos nem dados da empresa.
+
+## Testes
+Em `firebase/testes`: `npm install`, `npx playwright install chromium` e depois `npm run logica`, `npm run regras` e `npm run telas` (precisa de Java).
