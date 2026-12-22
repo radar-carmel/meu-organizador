@@ -36,13 +36,14 @@ export const dataBR = s => s ? s.split('-').reverse().join('/') : 'sem previsão
 export const diasEntre = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 
 // ---------- Tempo de espera ----------
+const minutos = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 export function horasUteis(de, ate, exp) {
   let total = 0;
   const dia = new Date(de.getFullYear(), de.getMonth(), de.getDate());
   for (let i = 0; dia <= ate && i < 400; i++, dia.setDate(dia.getDate() + 1)) {
     if (!exp.dias.includes(dia.getDay())) continue;
     const ini = new Date(dia), fim = new Date(dia);
-    ini.setHours(exp.inicio); fim.setHours(exp.fim);
+    ini.setHours(0, minutos(exp.inicio)); fim.setHours(0, minutos(exp.fim));
     total += Math.max(0, Math.min(fim, ate) - Math.max(ini, de));
   }
   return total / 36e5;

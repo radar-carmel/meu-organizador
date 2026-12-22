@@ -11,7 +11,7 @@ export const firebaseConfig = {
 export const ALERTAS = { amarelo: 2, vermelho: 4 };
 
 // Só este horário conta para os alertas. Dias: 0 = domingo ... 6 = sábado.
-export const EXPEDIENTE = { inicio: 8, fim: 18, dias: [1, 2, 3, 4, 5] };
+export const EXPEDIENTE = { inicio: '08:00', fim: '17:30', dias: [1, 2, 3, 4, 5] };
 
 // Final do endereço interno e fictício que o Firebase exige. A equipe não vê isto.
 export const DOMINIO_INTERNO = "painel-faltas.invalid";

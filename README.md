@@ -39,7 +39,7 @@ O GitHub Pages publica a branch configurada em Settings > Pages. O painel fica n
 4. Teste com uma falta de cada tipo, usando dois aparelhos, antes de deixar o grupo.
 
 ## Ajustes
-Em `faltas/config.js`: horas dos alertas e horário de expediente (padrão: segunda a sexta, 8h às 18h). Só o expediente conta para os alertas.
+Em `faltas/config.js`: horas dos alertas e horário de expediente (padrão: segunda a sexta, 8h às 17h30). Só o expediente conta para os alertas.
 
 ## Limites
 - Gratuito por dia: 50 mil leituras e 20 mil gravações. Passando disso, o painel para até a cota renovar. O consumo aparece em Firestore > Uso.

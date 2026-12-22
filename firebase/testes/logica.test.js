@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../../faltas/logica.js';
 
-const exp = { inicio: 8, fim: 18, dias: [1, 2, 3, 4, 5] }, lim = { amarelo: 2, vermelho: 4 };
+const exp = { inicio: '08:00', fim: '17:30', dias: [1, 2, 3, 4, 5] }, lim = { amarelo: 2, vermelho: 4 };
 
 test('horas de expediente ignoram noite e fim de semana', () => {
-  assert.equal(L.horasUteis(new Date(2026, 11, 18, 17), new Date(2026, 11, 21, 9), exp), 2); // sexta 17h a segunda 9h
+  assert.equal(L.horasUteis(new Date(2026, 11, 18, 17), new Date(2026, 11, 21, 9), exp), 1.5); // sexta 17h a segunda 9h, com saída às 17h30
   assert.equal(L.horasUteis(new Date(2026, 11, 19, 10), new Date(2026, 11, 20, 10), exp), 0);
 });
 test('alertas', () => {
