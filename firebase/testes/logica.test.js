@@ -33,6 +33,10 @@ test('catálogo: repetidos, marcas iguais e SKU estragado', () => {
   assert.equal(r.avisos.marcasUnificadas.length, 1);
   assert.throws(() => L.analisarCatalogo('a;b\n1;2'), /SKU, Nome e Marca/);
 });
+test('juntar produtos: mantém os antigos, atualiza e usa a grafia de marca já cadastrada', () => {
+  const r = L.juntarCatalogo([['1', 'A', 'Nike'], ['2', 'B', '']], [['2', 'B2', 'NIKE'], ['3', 'C', 'Puma'], ['1', 'A', 'nike']]);
+  assert.deepEqual(r, { itens: [['1', 'A', 'Nike'], ['2', 'B2', 'Nike'], ['3', 'C', 'Puma']], novos: 1, atualizados: 1 });
+});
 test('20 mil produtos: blocos abaixo de 1 MB e busca rápida', () => {
   const itens = Array.from({ length: 20000 }, (_, i) => [String(i).padStart(6, '0'), `Produto de iluminação número ${i} ção`.repeat(2), 'Marca ' + i % 50]);
   const b = L.emBlocos(itens);

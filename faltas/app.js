@@ -3,7 +3,7 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
   createUserWithEmailAndPassword, deleteUser } from './vendor/firebase-auth.js';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
-  runTransaction, writeBatch, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
+  runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
 import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js';
 import * as L from './logica.js';
 
@@ -215,6 +215,7 @@ function guardado(modo, fn) {
 }
 async function carregarCatalogo(info) {
   if (E.catalogo?.versao === info.versao) return;
+  E.versaoAlvo = info.versao;
   try {
     let g = await guardado('readonly', c => c.get('atual')).catch(() => null);
     if (g?.versao !== info.versao) {
@@ -223,10 +224,11 @@ async function carregarCatalogo(info) {
       g = { versao: info.versao, itens: partes.flatMap(p => JSON.parse(p.data().itens)) };
       guardado('readwrite', c => c.put(g, 'atual')).catch(() => {});
     }
+    if (E.versaoAlvo !== info.versao) return; // já chegou uma lista mais nova
     E.produtos = L.indexar(g.itens);
     E.catalogo = info;
     if (E.tela === 'produtos') desenhar();
-  } catch (e) { console.error(e); avisar('Não foi possível carregar a lista de produtos.', true); }
+  } catch (e) { if (E.versaoAlvo !== info.versao) return; console.error(e); avisar('Não foi possível carregar a lista de produtos.', true); }
 }
 
 // ---------- Mudanças ----------
@@ -430,8 +432,8 @@ function telaNova(main) {
     const busca = h('input', { id: `prod${n}`, autocomplete: 'off', placeholder: 'SKU ou parte do nome' });
     const qtd = h('input', { id: `qtd${n}`, type: 'number', min: 1, max: 99999, step: 1, value: 1, required: true, inputmode: 'numeric' });
     const sug = h('div', { class: 'sugestoes', hidden: true }), escolhido = h('div', { class: 'escolhido', hidden: true });
-    const sku = h('input', { maxlength: 60 }), nome = h('input', { maxlength: 200 }), marca = h('input', { maxlength: 80 });
-    const manual = h('div', { class: 'manual', hidden: true }, campo('SKU, se souber', sku), campo('Produto', nome), campo('Marca', marca));
+    const sku = h('input', { maxlength: 60 }), nome = h('input', { maxlength: 200 }), [marca, opcoes] = campoMarca();
+    const manual = h('div', { class: 'manual', hidden: true }, campo('SKU, se souber', sku), campo('Produto', nome), campo('Marca', marca), opcoes);
     const repetida = h('p', { class: 'atencao', hidden: true });
     const conferir = () => {
       const s = it.produto?.sku, igual = s && nota.value.trim() && E.faltas.some(f => f.sku === s && f.nota === nota.value.trim());
@@ -630,14 +632,60 @@ function telaResumo(main) {
 }
 
 // ---------- Produtos ----------
+const itensAtuais = () => E.produtos.map(p => [p.sku, p.nome, p.marca]);
+const marcasAtuais = () => [...new Set(E.produtos.map(p => p.marca).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+function campoMarca(valor) {
+  const id = 'marcas' + ++seq;
+  const el = h('input', { maxlength: 80, list: id, autocomplete: 'off', value: valor || '' });
+  return [el, h('datalist', { id }, marcasAtuais().map(m => h('option', { value: m })))];
+}
+
+async function salvarCatalogo(itens) {
+  const esperada = E.catalogo?.versao, versao = 'v' + Date.now().toString(36), blocos = L.emBlocos(itens);
+  const ref = doc(db, 'config', 'catalogo');
+  await runTransaction(db, async tx => {
+    const atual = (await tx.get(ref)).data();
+    // Impede apagar produtos se a lista deste aparelho estiver velha ou não tiver carregado.
+    if (atual?.versao !== esperada) throw new Aviso('A lista de produtos mudou ou ainda está carregando. Espere um instante e tente de novo.');
+    blocos.forEach((b, i) => tx.set(doc(db, 'catalogo', `${versao}-${i}`), { itens: b }));
+    tx.set(ref, { versao, blocos: blocos.length, total: itens.length, em: serverTimestamp() });
+    for (let i = 0; i < (atual?.blocos || 0); i++) tx.delete(doc(db, 'catalogo', `${atual.versao}-${i}`));
+  });
+}
+
+function dialogoProduto(p, novo) {
+  const sku = h('input', { maxlength: 60, required: true, autocomplete: 'off', value: p.sku || '', disabled: !novo });
+  const nome = h('input', { maxlength: 200, required: true, autocomplete: 'off', value: p.nome || '' });
+  const [marca, opcoes] = campoMarca(p.marca);
+  formulario(novo ? 'Novo produto' : 'Editar produto', [campo('SKU', sku), campo('Nome', nome), campo('Marca', marca), opcoes], 'Salvar produto', async () => {
+    const limpo = el => el.value.replace(/\s+/g, ' ').trim();
+    const item = [limpo(sku), limpo(nome), limpo(marca)];
+    if (!item[0] || !item[1]) throw new Aviso('Preencha o SKU e o nome.');
+    if (novo && E.produtos.some(x => x.sku === item[0])) throw new Aviso('Já existe um produto com este SKU.');
+    await salvarCatalogo(L.juntarCatalogo(itensAtuais(), [item]).itens);
+    avisar('Produto salvo.');
+  });
+}
+
 function telaProdutos(main) {
-  const situacao = h('p'), fora = h('div'), previa = h('div');
+  const situacao = h('p'), fora = h('section', { class: 'grupo' }), previa = h('div'), achados = h('div');
+  const busca = h('input', { id: 'buscaprod', type: 'search', placeholder: 'SKU, nome ou marca', autocomplete: 'off', oninput: () => listar() });
   const arquivo = h('input', { type: 'file', accept: '.csv,text/csv,.txt', onchange: async () => {
     const f = arquivo.files[0]; if (!f) return;
     try { mostrarPrevia(L.analisarCatalogo(L.decodificar(await f.arrayBuffer()))); }
     catch (e) { previa.replaceChildren(h('p', { class: 'erro' }, e.message)); }
   } });
-  function mostrarPrevia({ itens, marcas, avisos: a }) {
+  function listar() {
+    const r = L.buscarProdutos(E.produtos, busca.value, 20);
+    achados.replaceChildren(...r.map(p => h('div', { class: 'pessoa' },
+      h('div', null, h('strong', null, p.nome), h('br'), h('small', null, [p.sku, p.marca || 'sem marca'].join(' · '))),
+      h('div', { class: 'linha' }, h('button', { onclick: () => dialogoProduto(p, false) }, 'Editar'),
+        h('button', { class: 'perigo', onclick: () => formulario('Remover produto', [h('p', null, `${p.sku} · ${p.nome}`), h('small', null, 'As faltas já registradas não mudam.')], 'Remover', async () => {
+          await salvarCatalogo(itensAtuais().filter(i => i[0] !== p.sku)); avisar('Produto removido.');
+        }) }, 'Remover')))),
+      ...(busca.value.trim().length > 1 && !r.length ? [h('p', { class: 'suave' }, 'Nenhum produto encontrado.')] : []));
+  }
+  function mostrarPrevia({ itens, avisos: a }) {
     const linhas = [
       a.repetidos.length && `${a.repetidos.length} SKU repetidos; vale a última linha de cada um. Ex.: ${a.repetidos.slice(0, 5).join(', ')}`,
       a.semSku && `${a.semSku} linhas sem SKU foram ignoradas.`, a.semNome && `${a.semNome} linhas sem nome foram ignoradas.`,
@@ -645,26 +693,32 @@ function telaProdutos(main) {
       a.cientifico.length && `${a.cientifico.length} SKU foram estragados pelo Excel (ex.: ${a.cientifico[0]}). Formate a coluna como Texto e salve de novo.`,
       a.marcasUnificadas.length && `Marcas escritas de formas diferentes foram unidas. Ex.: ${a.marcasUnificadas.slice(0, 3).map(m => m.join(' / ')).join('; ')}`
     ].filter(Boolean);
+    const n = v => v.toLocaleString('pt-BR'), j = L.juntarCatalogo(itensAtuais(), itens);
     previa.replaceChildren(h('div', { class: 'painel' },
-      h('h2', null, `${itens.length.toLocaleString('pt-BR')} produtos, ${marcas.toLocaleString('pt-BR')} marcas`),
+      h('h2', null, `${n(itens.length)} produtos no arquivo`),
+      h('p', null, `Novos: ${n(j.novos)}. Com nome ou marca diferente: ${n(j.atualizados)}. Os produtos já cadastrados que não estão no arquivo continuam.`),
       linhas.map(t => h('p', { class: 'atencao' }, t)),
       h('div', null, h('strong', null, 'Primeiros produtos do arquivo'), itens.slice(0, 5).map(i => h('div', { class: 'suave' }, i.filter(Boolean).join(' · ')))),
-      h('p', null, 'Ao salvar, esta lista substitui a atual. As faltas já registradas não mudam.'),
       h('div', null, h('button', { class: 'forte', disabled: !itens.length, onclick: ev => executar(ev.target, async () => {
-        const versao = 'v' + Date.now().toString(36), blocos = L.emBlocos(itens), anterior = E.catalogo;
-        for (let i = 0; i < blocos.length; i++) await setDoc(doc(db, 'catalogo', `${versao}-${i}`), { itens: blocos[i] });
-        await setDoc(doc(db, 'config', 'catalogo'), { versao, blocos: blocos.length, total: itens.length, em: serverTimestamp() });
-        if (anterior) { const b = writeBatch(db); for (let i = 0; i < anterior.blocos; i++) b.delete(doc(db, 'catalogo', `${anterior.versao}-${i}`)); await b.commit(); }
-        avisar('Catálogo atualizado.'); previa.replaceChildren(); arquivo.value = '';
-      }) }, 'Salvar catálogo'))));
+        await salvarCatalogo(L.juntarCatalogo(itensAtuais(), itens).itens);
+        avisar('Produtos importados.'); previa.replaceChildren(); arquivo.value = '';
+      }) }, 'Importar produtos'))));
   }
-  main.append(topo('Produtos'), h('div', { class: 'painel estreito' }, situacao,
-    campo('Importar arquivo CSV com as colunas SKU, Nome e Marca', arquivo),
-    h('small', null, 'No Excel: Arquivo > Salvar como > CSV UTF-8. Não inclua custo nem preço.')), h('br'), previa, fora);
+  main.append(topo('Produtos', h('button', { class: 'forte', onclick: () => dialogoProduto({}, true) }, 'Novo produto')), fora,
+    h('div', { class: 'painel estreito' }, situacao, campo('Procurar para editar ou remover', busca), achados), h('br'),
+    h('div', { class: 'painel estreito' }, h('h2', null, 'Importar planilha'),
+      campo('Arquivo CSV com as colunas SKU, Nome e Marca', arquivo),
+      h('small', null, 'No Excel: Arquivo > Salvar como > CSV UTF-8. Não inclua custo nem preço.')), h('br'), previa);
   desenhar = () => {
-    situacao.textContent = E.catalogo ? `Catálogo atual: ${E.catalogo.total.toLocaleString('pt-BR')} produtos.` : 'Nenhum catálogo importado ainda.';
-    const f = E.faltas.filter(x => x.foraCatalogo);
-    fora.replaceChildren(...(f.length ? [h('h2', null, 'Faltas abertas com produto fora do catálogo'), h('br'), h('div', { class: 'lista' }, f.map(cartao))] : []));
+    situacao.textContent = E.produtos.length ? `Produtos cadastrados: ${E.produtos.length.toLocaleString('pt-BR')}` : 'Nenhum produto cadastrado ainda.';
+    if (!busca.value || document.activeElement !== busca) listar();
+    // Digitados à mão pela separação e ainda não cadastrados, um por produto.
+    const skus = new Set(E.produtos.map(p => p.sku)), nomes = new Set(E.produtos.map(p => L.normalizar(p.nome)));
+    const pend = new Map(E.faltas.filter(f => f.foraCatalogo && !(f.sku && skus.has(f.sku)) && !nomes.has(L.normalizar(f.produto))).map(f => [f.sku || L.normalizar(f.produto), f]));
+    fora.hidden = !pend.size;
+    fora.replaceChildren(h('div', { class: 'painel estreito' }, h('h2', null, 'Digitados à mão, para cadastrar'), [...pend.values()].map(f => h('div', { class: 'pessoa' },
+      h('div', null, h('strong', null, f.produto), h('br'), h('small', null, [f.sku ? `SKU ${f.sku}` : 'sem SKU', f.marca || 'sem marca', `nota ${f.nota}`].join(' · '))),
+      h('button', { onclick: () => dialogoProduto({ sku: f.sku, nome: f.produto, marca: f.marca }, true) }, 'Cadastrar')))));
   };
   desenhar();
 }

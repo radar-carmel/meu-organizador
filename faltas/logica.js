@@ -167,6 +167,20 @@ export function analisarCatalogo(texto) {
   return { itens: lista, marcas: oficial.size, avisos };
 }
 
+// Soma produtos ao catálogo atual: SKU novo entra, SKU existente é atualizado, o resto fica.
+export function juntarCatalogo(atuais, chegando) {
+  const itens = new Map(atuais.map(i => [i[0], i])), grafia = new Map();
+  for (const [, , m] of atuais) if (m && !grafia.has(idMarca(m))) grafia.set(idMarca(m), m);
+  let novos = 0, atualizados = 0;
+  for (const [sku, nome, marca] of chegando) {
+    const item = [sku, nome, (marca && grafia.get(idMarca(marca))) || marca], antes = itens.get(sku);
+    if (!antes) novos++;
+    else if (antes[1] !== item[1] || antes[2] !== item[2]) atualizados++;
+    itens.set(sku, item);
+  }
+  return { itens: [...itens.values()], novos, atualizados };
+}
+
 // Divide em textos abaixo do limite de 1 MB por documento.
 export function emBlocos(itens, max = 700000) {
   const enc = new TextEncoder(), blocos = [];

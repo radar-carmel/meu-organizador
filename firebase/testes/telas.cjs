@@ -44,9 +44,18 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await ir(adm, 'Produtos');
   const csv = ['SKU;Nome;Marca', '00101;Lâmpada LED 9W branca fria;LUMINA', '00102;Lâmpada LED 12W branca quente;Lumina', '00103;Refletor LED 50W;Lumina', '20455;Furadeira de impacto 650W;Vortex', '20456;Parafusadeira 12V com maleta;Vortex', '31780;Torneira gourmet inox;Aquabel', `90001;${produtoX};Vortex`].join('\r\n');
   await adm.locator('input[type=file]').setInputFiles({ name: 'p.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'latin1') });
-  await visivel(adm, '7 produtos, 3 marcas'); await foto(adm, '08-produtos');
-  await adm.getByRole('button', { name: 'Salvar catálogo' }).click(); await visivel(adm, 'Catálogo atual: 7 produtos.');
+  await visivel(adm, '7 produtos no arquivo'); await foto(adm, '08-produtos');
+  await adm.getByRole('button', { name: 'Importar produtos' }).click(); await visivel(adm, 'Produtos cadastrados: 7');
   ok('catálogo importado (acentos do Excel, marca unificada)');
+
+  await adm.getByRole('button', { name: 'Novo produto' }).click();
+  const np = adm.locator('dialog'); await np.getByLabel('SKU').fill('55001'); await np.getByLabel('Nome').fill('Trena 5m'); await np.getByLabel('Marca').fill('VORTEX');
+  await np.getByRole('button', { name: 'Salvar produto' }).click(); await visivel(adm, 'Produtos cadastrados: 8');
+  await adm.locator('input[type=file]').setInputFiles({ name: 'q.csv', mimeType: 'text/csv', buffer: Buffer.from('SKU;Nome;Marca\n55002;Nível a laser;Vortex') });
+  await visivel(adm, 'Novos: 1. Com nome ou marca diferente: 0.'); await adm.getByRole('button', { name: 'Importar produtos' }).click(); await visivel(adm, 'Produtos cadastrados: 9');
+  await adm.getByLabel('Procurar para editar').fill('trena'); await visivel(adm, '55001 · Vortex');
+  await adm.locator('.pessoa', { hasText: '55001' }).getByRole('button', { name: 'Remover' }).click(); await adm.locator('dialog').getByRole('button', { name: 'Remover' }).click();
+  await visivel(adm, 'Produtos cadastrados: 8'); ok('produto manual, segunda planilha soma, remover');
 
   await ir(adm, 'Equipe');
   for (const [n, us, s] of [['Rafael', 'rafael', 'separacao'], ['Bianca', 'bianca', 'compras'], ['Marcos', 'marcos', 'atendimento']]) {
@@ -89,7 +98,7 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await com.getByRole('button', { name: 'Mesma previsão para vários' }).first().click();
   await com.locator('dialog').getByLabel('Data prevista').fill(dia(5)); await foto(com, '04-previsao-em-lote');
   await com.locator('dialog').getByRole('button', { name: 'Aplicar' }).click(); await com.locator('dialog').waitFor({ state: 'detached' });
-  await cartao(ate, '48222').waitFor(); assert.equal(await cartao(ate, '48210').count(), 2); ok('previsão em lote chega ao atendimento');
+  await cartao(ate, '48222').waitFor(); await cartao(ate, '48210').nth(1).waitFor(); ok('previsão em lote chega ao atendimento');
   await agir(com, '48230', 'Informar previsão', '', d => d.getByLabel('Sem previsão').check());
   await cartao(ate, '48230').waitFor(); await foto(ate, '05-fila-atendimento'); await largura(ate, 'fila');
 
@@ -114,6 +123,11 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await adm.getByRole('button', { name: 'Ver encerradas' }).click(); await visivel(adm, 'Finalizado');
   await adm.getByLabel('Buscar').fill('48231'); assert.equal(await adm.locator('.coluna .cartao').count(), 1); await adm.getByLabel('Buscar').fill('');
   await ir(ate, 'Painel geral'); await ate.locator('.abas button').first().waitFor(); await largura(ate, 'painel no celular'); await foto(ate, '10-painel-celular');
+  await ir(adm, 'Produtos'); await visivel(adm, 'Digitados à mão'); await foto(adm, '12-cadastrar');
+  await adm.locator('.pessoa', { hasText: 'Suporte articulado' }).getByRole('button', { name: 'Cadastrar' }).click();
+  await adm.locator('dialog').getByLabel('SKU').fill('66001'); await adm.locator('dialog').getByRole('button', { name: 'Salvar produto' }).click();
+  await visivel(adm, 'Produtos cadastrados: 9'); await adm.getByText('Digitados à mão').waitFor({ state: 'hidden' });
+  await ir(sep, 'Nova falta'); await sep.getByLabel('Produto', { exact: true }).first().fill('suporte'); await sep.locator('.sugestoes').getByText('66001').waitFor(); ok('digitado à mão vira produto e já aparece para a separação');
   await ir(adm, 'Resumo'); await visivel(adm, 'Marcas que mais faltam'); await foto(adm, '11-resumo'); await largura(adm, 'resumo');
   const [baixa] = await Promise.all([adm.waitForEvent('download'), adm.getByRole('button', { name: 'Baixar cópia' }).click()]);
   assert.match(fs.readFileSync(await baixa.path(), 'utf8'), /"48210";"00101"/); ok('painel, resumo e cópia CSV');
