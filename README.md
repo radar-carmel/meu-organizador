@@ -1,7 +1,7 @@
 # meu-organizador
 
 - `organizador.html`: organizador pessoal.
-- `faltas/`: painel de faltas de estoque (separação, compras geral, compras EPI, atendimento e logística, que só consulta notas).
+- `faltas/`: painel de faltas de estoque (separação, compras geral, compras EPI, atendimento, que também consulta notas pelo número, e logística, que só consulta).
 
 ## Painel de faltas: como colocar no ar
 

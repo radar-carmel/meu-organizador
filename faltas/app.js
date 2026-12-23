@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=5e5f5a8fbe';
-import * as L from './logica.js?v=5e5f5a8fbe';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=c8dc1caa35';
+import * as L from './logica.js?v=c8dc1caa35';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -309,7 +309,7 @@ const TELAS = { consulta: ['Consultar nota', telaConsulta], fila: ['Minha fila',
 
 function montar() {
   const p = E.perfil;
-  const telas = soConsulta() ? ['consulta'] : ['fila', 'painel', ...(p.admin || p.setor === 'separacao' ? ['nova'] : []), ...(p.admin || p.setor !== 'atendimento' ? ['chegadas'] : []), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
+  const telas = soConsulta() ? ['consulta'] : ['fila', 'painel', ...(p.admin || p.setor === 'separacao' ? ['nova'] : []), ...(p.admin || p.setor !== 'atendimento' ? ['chegadas'] : ['consulta']), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
   $app.replaceChildren(
     h('header', null, h('span', { class: 'logo' }, h('img', { src: 'logo.png', alt: 'Carmel' }), 'Radar de Estoque'),
       h('nav', { 'aria-label': 'Telas' }, telas.map(t => h('button', { 'data-tela': t, onclick: () => ir(t) }, TELAS[t][0],
@@ -483,7 +483,8 @@ function telaConsulta(main) {
     // Fica ao vivo: se a situação mudar com a nota na tela, ela se atualiza.
     pararTela = onSnapshot(query(collection(db, 'faltas'), where('nota', 'in', [...new Set([n, digitada])])), { includeMetadataChanges: true }, s => {
       clearTimeout(espera);
-      if (s.empty && s.metadata.fromCache) { espera = setTimeout(() => vazio('Sem conexão. Não foi possível buscar; tente de novo.'), navigator.onLine ? 6000 : 0); return; }
+      // O aparelho guarda só parte das notas: sem o servidor, a resposta poderia vir incompleta.
+      if (!faltas && s.metadata.fromCache) { espera = setTimeout(() => vazio('Sem conexão. Não foi possível buscar; tente de novo.'), navigator.onLine ? 6000 : 0); return; }
       faltas = s.docs.map(lerFalta).sort((a, b) => b.aberta - a.aberta || b.etapaDesde - a.etapaDesde);
       desenhar();
     }, e => vazio(traduzir(e)));

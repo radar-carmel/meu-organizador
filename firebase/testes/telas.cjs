@@ -207,7 +207,7 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await adm2.context().close(); ok('marcas de EPI: iguais em todos os aparelhos, avisa o que falta salvar');
   await ir(adm, 'Equipe'); await adm.locator('.pessoa', { hasText: 'Eva' }).getByRole('button', { name: 'Editar' }).click();
   await adm.locator('dialog').getByLabel('Setor').selectOption('atendimento'); await adm.locator('dialog').getByRole('button', { name: 'Salvar' }).click();
-  await cartao(eva, '48260').waitFor(); assert.deepEqual(await eva.locator('nav [data-tela]').evaluateAll(b => b.map(x => x.dataset.tela)), ['fila', 'painel']); await eva.context().close(); ok('troca de setor vale na hora');
+  await cartao(eva, '48260').waitFor(); assert.deepEqual(await eva.locator('nav [data-tela]').evaluateAll(b => b.map(x => x.dataset.tela)), ['fila', 'painel', 'consulta']); await eva.context().close(); ok('troca de setor vale na hora');
 
   // Nota só aceita números, digitando, colando ou corrigindo no meio.
   const campoNota = sep.getByLabel('Número da nota'); await ir(sep, 'Nova falta'); await campoNota.fill('');
@@ -215,6 +215,13 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await campoNota.press('ArrowLeft'); await campoNota.pressSequentially('x9'); assert.equal(await campoNota.inputValue(), '48297');
   await sep.evaluate(() => navigator.clipboard.writeText('NF-e 000.048.210')); await campoNota.press('ControlOrMeta+a'); await campoNota.press('ControlOrMeta+v'); assert.equal(await campoNota.inputValue(), '000048210');
   await campoNota.fill('TESTE'); assert.equal(await campoNota.inputValue(), ''); ok('nota só aceita números');
+
+  // Atendimento também encontra pelo número as notas já encerradas, sem ações na tela.
+  const consultar = async n => { await ate.getByLabel('Número da nota').fill(n); await ate.getByRole('button', { name: 'Buscar' }).click(); };
+  await ir(ate, 'Consultar nota'); await consultar('48210'); await visivel(ate, '2 produtos registrados'); assert.equal(await ate.locator('main article').filter({ hasText: 'Finalizado' }).count(), 2);
+  assert.deepEqual(await ate.locator('main article').first().locator('button').allTextContents(), ['Detalhes']); await consultar('48260'); await visivel(ate, '1 produto registrado'); await foto(ate, '27-atendimento-consulta');
+  const vista = ate.viewportSize(); await ate.setViewportSize({ width: 390, height: 844 }); await largura(ate, 'consulta do atendimento'); await foto(ate, '28-atendimento-consulta-celular'); await ate.setViewportSize(vista);
+  await ate.context().setOffline(true); await consultar('48222'); await visivel(ate, 'Não foi possível buscar'); await ate.context().setOffline(false); await visivel(ate, 'Nota 48222'); await ir(ate, 'Minha fila'); ok('atendimento consulta nota encerrada');
 
   // Vários de uma vez, com a mesma nota escrita de formas diferentes.
   await registrar('NF 000.048.270', [['00101', 1], ['00102', 2]]); await registrar('48271', [['00103', 3]]);
