@@ -68,7 +68,7 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   const sep = await pessoa(390, 844), com = await pessoa(), ate = await pessoa(390, 844);
   await Promise.all([entrar(sep, 'rafael', 'senha-rafael'), entrar(com, 'Bianca', 'senha-bianca'), entrar(ate, 'marcos', 'senha-marcos')]);
   await Promise.all([sep, com, ate].map(p => visivel(p, 'Nada pendente')));
-  assert.equal(await com.locator('nav button').count(), 2); ok('cada setor só vê as suas telas');
+  assert.equal(await com.locator('nav button').count(), 3); ok('cada setor só vê as suas telas');
 
   // Digitar antes de a lista de produtos chegar: a busca espera e se completa sozinha.
   const cedo = await pessoa(390, 844);
@@ -95,11 +95,11 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
     await sep.waitForFunction(() => document.getElementById('nota').value === '');
   }
   await registrar('48210', [['lampada 9w', 10], ['00103', 2]], true);
-  await visivel(com, 'Chegou uma falta'); ok('compras recebe ao vivo, com aviso');
+  await cartao(com, '48210').nth(1).waitFor(); ok('compras recebe ao vivo na fila');
   await registrar('48222', [['00101', 5]]); await registrar('48230', [['furadeira', 1]]);
   await registrar('48231', [['torneira', 3]]); await registrar('48240', [['Suporte articulado', 1, 'Fixbem']]);
   await registrar('48250', [['90001', 1]]);
-  await com.locator('main article.cartao').nth(6).waitFor(); assert.match(await com.title(), /^\(7\)/);
+  await com.locator('main article.cartao').nth(6).waitFor(); assert.equal(await com.locator('#contador').textContent(), '7'); assert.equal(await com.getByText(/Som|Chegou uma falta/).count(), 0);
   await foto(com, '01-fila-compras');
   await sep.getByLabel('Número da nota').fill('48222'); await sep.getByLabel('Produto', { exact: true }).first().fill('00101'); await sep.locator('.sugestoes button').first().click(); await visivel(sep, 'Já existe uma falta aberta'); ok('avisa falta repetida');
 
@@ -116,9 +116,10 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await agir(ate, '48230', 'Devolução concluída'); ok('não aguarda, devolvido');
   await ir(sep, 'Chegadas'); await cartao(sep, '48222').waitFor(); await cartao(sep, '48210', 'Refletor').waitFor();
   assert.equal(await sep.getByRole('button', { name: 'Data mudou' }).count(), 0); await foto(sep, '13-chegadas'); await largura(sep, 'chegadas');
+  assert.equal(await cartao(com, '48222').count(), 0); await ir(com, 'Chegadas');
   await agir(com, '48222', 'Data mudou', '', d => d.getByLabel('Data prevista').fill(dia(9)));
   await cartao(ate, '48222').getByText(dia(9).split('-').reverse().join('/')).waitFor(); ok('data mudou volta ao atendimento');
-  await agir(com, '48210', 'Produto chegou', 'Refletor');
+  await agir(com, '48210', 'Produto chegou', 'Refletor'); await ir(com, 'Minha fila');
   await ir(sep, 'Minha fila'); await agir(sep, '48210', 'Pedido enviado');
   await agir(ate, '48210', 'Cliente informado', 'Refletor'); ok('aguarda, chegou, enviado, cliente avisado');
 

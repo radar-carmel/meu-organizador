@@ -44,7 +44,7 @@ Em `faltas/config.js`: horas dos alertas e horário de expediente (padrão: segu
 ## Limites
 - Gratuito por dia: 50 mil leituras e 20 mil gravações. Passando disso, o painel para até a cota renovar. O consumo aparece em Firestore > Uso.
 - Guarde uma cópia toda semana em **Resumo > Baixar cópia (CSV)**.
-- O som só toca com a página aberta e depois do primeiro toque nela.
+- O painel não envia avisos: cada setor acompanha a sua fila, que se atualiza sozinha com a página aberta.
 - Este repositório é público: não envie para ele a lista de produtos nem dados da empresa.
 
 ## Testes

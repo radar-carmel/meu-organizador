@@ -72,12 +72,11 @@ let auth, db;
 
 const E = {              // estado da página
   perfil: null, faltas: [], carregou: false, produtos: [], catalogo: null, tela: 'fila',
-  agrupar: true, setorFila: '', busca: '', marca: '', aba: 'previsao', som: true
+  agrupar: true, setorFila: '', busca: '', marca: '', aba: 'previsao'
 };
 let paradas = [];        // assinaturas ao vivo
 let pararTela = () => {}; // assinatura que só vale na tela atual
 let desenhar = () => {}; // redesenha a tela atual quando os dados mudam
-let conhecidas = null;   // para tocar o som só no que é novo
 
 function iniciar() {
   if (!config.apiKey) {
@@ -158,13 +157,10 @@ function lerFalta(s) {
 }
 
 function assinar() {
-  E.carregou = false; conhecidas = null; E.produtosProntos = false;
+  E.carregou = false; E.produtosProntos = false;
   paradas.push(onSnapshot(query(collection(db, 'faltas'), where('aberta', '==', true)), s => {
     E.faltas = s.docs.map(lerFalta).sort((a, b) => a.etapaDesde - b.etapaDesde);
     E.carregou = true;
-    const minhas = new Set(minhaFila().map(f => f.id + f.etapa));
-    if (conhecidas && [...minhas].some(k => !conhecidas.has(k))) tocar();
-    if (!s.metadata.fromCache || conhecidas) conhecidas = minhas;
     contar(); desenhar();
   }, e => avisar(traduzir(e), true)));
   paradas.push(onSnapshot(doc(db, 'config', 'catalogo'), async s => {
@@ -176,6 +172,7 @@ function assinar() {
 
 const pode = a => E.perfil.admin || (a.setor || ETAPAS[a.de]?.setor) === E.perfil.setor;
 const minhaFila = () => E.faltas.filter(f => {
+  if (!exigeAcao(f)) return false;
   const setor = ETAPAS[f.etapa]?.setor;
   return E.perfil.admin ? !E.setorFila || setor === E.setorFila : setor === E.perfil.setor;
 });
@@ -183,25 +180,9 @@ const minhaFila = () => E.faltas.filter(f => {
 const exigeAcao = f => f.etapa !== 'chegada' || !f.previsao || f.previsao <= L.dataLocal(new Date());
 
 function contar() {
-  const n = minhaFila().filter(exigeAcao).length;
-  document.title = (n ? `(${n}) ` : '') + 'Carmel sem estoque';
+  const n = minhaFila().length;
   const el = document.getElementById('contador');
   if (el) { el.textContent = n; el.hidden = !n; }
-}
-
-let audio, ultimoSom = 0;
-addEventListener('pointerdown', () => { audio ??= new AudioContext(); audio.resume(); });
-function tocar() {
-  if (E.perfil.admin && !E.setorFila) return; // quem vê todos os setores só recebe aviso se filtrar um
-  avisar('Chegou uma falta para o seu setor.');
-  if (!E.som || !audio || Date.now() - ultimoSom < 3000) return; // várias de uma vez: um som só
-  ultimoSom = Date.now();
-  [660, 880].forEach((f, i) => {
-    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * 0.18;
-    o.frequency.value = f; o.connect(g).connect(audio.destination);
-    g.gain.setValueAtTime(0.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
-    o.start(t); o.stop(t + 0.3);
-  });
 }
 
 // O catálogo fica guardado no aparelho e só é baixado de novo quando a versão muda.
@@ -306,15 +287,12 @@ const TELAS = { fila: ['Minha fila', telaFila], painel: ['Painel geral', telaPai
 
 function montar() {
   const p = E.perfil;
-  const telas = ['fila', 'painel', ...(p.admin || p.setor === 'separacao' ? ['nova', 'chegadas'] : []), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
-  const som = h('button', { class: 'link', 'aria-pressed': 'true', onclick: () => {
-    E.som = !E.som; som.textContent = E.som ? 'Som ligado' : 'Som desligado'; som.setAttribute('aria-pressed', E.som);
-  } }, 'Som ligado');
+  const telas = ['fila', 'painel', ...(p.admin || p.setor === 'separacao' ? ['nova'] : []), ...(p.admin || p.setor !== 'atendimento' ? ['chegadas'] : []), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
   $app.replaceChildren(
     h('header', null, h('span', { class: 'logo' }, 'Carmel sem estoque'),
       h('nav', { 'aria-label': 'Telas' }, telas.map(t => h('button', { 'data-tela': t, onclick: () => ir(t) }, TELAS[t][0],
         t === 'fila' && h('span', { id: 'contador', class: 'num', hidden: true })))),
-      h('div', { class: 'quem' }, h('span', null, p.nome), som, h('button', { class: 'link', onclick: sair }, 'Sair'))),
+      h('div', { class: 'quem' }, h('span', null, p.nome), h('button', { class: 'link', onclick: sair }, 'Sair'))),
     h('div', { id: 'semrede', hidden: navigator.onLine }, 'Sem conexão. Você vê os últimos dados, mas não pode registrar nada agora.'),
     h('main', null));
   ir('fila');
@@ -368,10 +346,10 @@ function telaFila(main) {
   main.append(topo('Minha fila', filtro, agrupar), lista);
   desenhar = () => {
     if (!E.carregou) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Carregando…'));
-    const fila = minhaFila(), agora = fila.filter(exigeAcao), espera = fila.filter(f => !exigeAcao(f));
+    const fila = minhaFila();
     if (!fila.length) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Nada pendente para o seu setor.'));
-    const verificar = compras && E.agrupar ? agora.filter(f => f.etapa === 'previsao') : [];
-    const outras = agora.filter(f => !verificar.includes(f));
+    const verificar = compras && E.agrupar ? fila.filter(f => f.etapa === 'previsao') : [];
+    const outras = fila.filter(f => !verificar.includes(f));
     lista.replaceChildren(
       ...L.porMarca(verificar).map(g => h('section', { class: 'grupo' },
         h('div', { class: 'topo' }, h('div', null, h('h2', null, `${g.nome} (${g.faltas.length})`), prazo(g.nome)),
@@ -379,13 +357,12 @@ function telaFila(main) {
             h('button', { onclick: () => copiar(L.listaDaMarca(g.nome, g.faltas)) }, 'Copiar lista'),
             g.faltas.length > 1 && h('button', { onclick: () => dialogoLote(g) }, 'Mesma previsão para vários'))),
         h('div', { class: 'lista' }, g.faltas.map(cartao)))),
-      ...(outras.length ? [h('section', { class: 'grupo' }, verificar.length ? h('div', { class: 'topo' }, h('h2', null, 'Outras pendências')) : null, h('div', { class: 'lista' }, outras.map(cartao)))] : []),
-      ...(espera.length ? [h('section', { class: 'grupo' }, h('div', { class: 'topo' }, h('h2', null, `Aguardando chegada (${espera.length})`)), h('div', { class: 'lista' }, espera.map(cartao)))] : []));
+      ...(outras.length ? [h('section', { class: 'grupo' }, verificar.length ? h('div', { class: 'topo' }, h('h2', null, 'Outras pendências')) : null, h('div', { class: 'lista' }, outras.map(cartao)))] : []));
   };
   desenhar();
 }
 
-// ---------- Aguardando chegada (separação) ----------
+// ---------- Aguardando chegada (separação e compras) ----------
 function telaChegadas(main) {
   const lista = h('div');
   const filtro = h('select', { id: 'marcachegada', 'aria-label': 'Marca', onchange: () => desenhar() });
