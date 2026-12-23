@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=c8dc1caa35';
-import * as L from './logica.js?v=c8dc1caa35';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=9465c4e528';
+import * as L from './logica.js?v=9465c4e528';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -366,7 +366,7 @@ const descricao = f => h('div', null, h('div', { class: 'produto' }, f.produto),
 const cartaoFixo = (f, titulo, etiqueta, texto) => h('article', { class: 'cartao' },
   h('div', { class: 'cab' }, h('span', { class: 'nota' }, titulo), h('span', { class: 'tempo' }, etiqueta)),
   h('div', { class: 'meio' }, descricao(f), h('div', null, texto)),
-  h('div', { class: 'fim' }, h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')));
+  h('div', { class: 'fim' }, h('button', { onclick: () => dialogoDetalhe(f) }, f.aberta && soConsulta() ? 'Detalhes e comentário' : 'Detalhes')));
 
 function resumoCartao(f, situacao) {
   const outras = mesmaNota(f);
@@ -686,7 +686,7 @@ function dialogoDetalhe(f) {
     prazo(f.marca),
     h('div', { class: 'linha' }, [...botoes(f), f.aberta && botaoTroca(f)].filter(Boolean).map(b => { b.addEventListener('click', () => d.close()); return b; })),
     h('h3', null, 'Histórico'), lista,
-    f.aberta && !soConsulta() && h('form', { class: 'comentar', onsubmit: ev => {
+    f.aberta && h('form', { class: 'comentar', onsubmit: ev => {
       ev.preventDefault();
       if (!texto.value.trim()) return;
       executar(ev.submitter, async () => { await mudar(f, 'comentario', { detalhe: texto.value.trim() }); avisar('Comentário salvo.'); d.close(); });

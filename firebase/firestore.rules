@@ -87,8 +87,8 @@ service cloud.firestore {
         let acao = registro().acao;
         let campos = n.diff(o).affectedKeys();
         return p.ativo == true && o.aberta == true && n.versao == o.versao + 1 && (
-          // A logística só consulta.
-          (acao == 'comentario' && p.setor != 'logistica' && campos.hasOnly(['versao']))
+          // Todos os setores podem comentar. É a única coisa que a logística registra.
+          (acao == 'comentario' && campos.hasOnly(['versao']))
           || (acao == 'compras_trocada' && (p.admin == true || p.setor == setorCompras(o))
             && campos.hasOnly(['versao', 'epi']) && n.epi is bool && n.epi != o.get('epi', false))
           || (acao == 'anulada' && p.admin == true && n.etapa == 'anulada' && n.etapaDesde == request.time

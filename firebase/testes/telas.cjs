@@ -172,18 +172,20 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await adm.locator('dialog').getByLabel('SKU').fill('66001'); await adm.locator('dialog').getByRole('button', { name: 'Salvar produto' }).click();
   await visivel(adm, 'Produtos cadastrados: 9'); await adm.getByText('Digitados à mão').waitFor({ state: 'hidden' });
   await ir(sep, 'Nova falta'); await sep.getByLabel('Produto', { exact: true }).first().fill('suporte'); await sep.locator('.sugestoes').getByText('66001').waitFor(); ok('digitado à mão vira produto e já aparece para a separação');
-  // Logística: só consulta, pelo número da nota, inclusive as encerradas.
+  // Logística: consulta e comenta, pelo número da nota, inclusive as encerradas.
   const log = await pessoa(); await entrar(log, 'lia', 'senha-lia'); await log.getByLabel('Número da nota').waitFor();
   assert.deepEqual(await log.locator('nav button').allTextContents(), ['Consultar nota']);
   const buscar = async n => { await log.getByLabel('Número da nota').fill(n); await log.getByRole('button', { name: 'Buscar' }).click(); };
   await buscar('99999'); await visivel(log, 'Nenhuma falta registrada para a nota 99999');
   await buscar(' 48210 '); await visivel(log, '2 produtos registrados'); assert.equal(await log.getByText('Pedido enviado e cliente informado.').count(), 2);
   await buscar('48240'); await visivel(log, 'Compras está verificando'); await foto(log, '16-consulta');
-  await log.locator('main article').getByRole('button', { name: 'Detalhes' }).click(); await visivel(log, 'registrou a falta');
-  assert.deepEqual(await log.locator('dialog button').allTextContents(), ['Fechar']); await log.locator('dialog').getByRole('button', { name: 'Fechar' }).click();
+  await log.locator('main article').getByRole('button', { name: 'Detalhes e comentário' }).click(); await visivel(log, 'registrou a falta');
+  assert.deepEqual(await log.locator('dialog button').allTextContents(), ['Comentar', 'Fechar']); await log.getByLabel('Comentário').fill('Coleta marcada para sexta'); await foto(log, '29-logistica-comentario');
+  await log.locator('dialog').getByRole('button', { name: 'Comentar' }).click(); await visivel(log, 'Comentário salvo.'); await log.locator('dialog').waitFor({ state: 'detached' });
+  await cartao(com, '48240').getByRole('button', { name: 'Detalhes' }).click(); await visivel(com, 'Coleta marcada para sexta'); await foto(com, '30-compras-ve-comentario'); await com.locator('dialog').getByRole('button', { name: 'Fechar' }).click();
   await agir(com, '48240', 'Informar previsão', '', d => d.locator('input[type=date]').fill(dia(5))); await visivel(log, 'Atendimento está consultando o cliente');
-  await log.setViewportSize({ width: 390, height: 844 }); await buscar('48210'); await visivel(log, '2 produtos registrados'); await largura(log, 'consulta'); await foto(log, '17-consulta-celular');
-  await log.context().setOffline(true); await buscar('77777'); await visivel(log, 'Não foi possível buscar'); await log.context().close(); ok('logística consulta a nota ao vivo e não altera nada');
+  await log.setViewportSize({ width: 390, height: 844 }); await buscar('48210'); await visivel(log, '2 produtos registrados'); await log.locator('main article').first().getByRole('button', { name: 'Detalhes', exact: true }).click(); await visivel(log, 'registrou a falta'); assert.deepEqual(await log.locator('dialog button').allTextContents(), ['Fechar']); await log.locator('dialog').getByRole('button', { name: 'Fechar' }).click(); await largura(log, 'consulta'); await foto(log, '17-consulta-celular');
+  await log.context().setOffline(true); await buscar('77777'); await visivel(log, 'Não foi possível buscar'); await log.context().close(); ok('logística consulta ao vivo e comenta; encerrada só consulta');
   // Compras em dois setores, separados pela marca.
   await ir(adm, 'Produtos'); await adm.locator('.escolhas').getByLabel('Fixbem').check(); await foto(adm, '18-marcas-epi');
   await adm.getByRole('button', { name: 'Salvar marcas de EPI' }).click(); await visivel(adm, '1 falta aberta mudou de setor');
