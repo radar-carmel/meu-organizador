@@ -55,6 +55,7 @@ service cloud.firestore {
           'previsao_informada':  ['compras', 'previsao', 'cliente', ['previsao', 'primeiraPrevisao', 'respondidaEm']],
           'previsao_alterada':   ['compras', 'chegada', 'cliente', ['previsao', 'primeiraPrevisao']],
           'chegou':              ['compras', 'chegada', 'envio', ['chegouEm']],
+          'chegou_enviado':      ['separacao', 'chegada', 'finalizado', ['chegouEm', 'aberta', 'fechadaEm']],
           'cliente_aguarda':     ['atendimento', 'cliente', 'chegada', []],
           'cliente_nao_aguarda': ['atendimento', 'cliente', 'devolucao', []],
           'devolvido':           ['atendimento', 'devolucao', 'cancelado', ['aberta', 'fechadaEm']],
@@ -65,6 +66,7 @@ service cloud.firestore {
       function extras(acao, n, o) {
         return acao in ['cliente_aguarda', 'cliente_nao_aguarda']
           || (acao == 'chegou' && n.chegouEm == request.time)
+          || (acao == 'chegou_enviado' && n.chegouEm == request.time && fechou(n))
           || (acao in ['enviado', 'devolvido'] && fechou(n))
           || (acao in ['previsao_informada', 'previsao_alterada']
             && dataOuVazio(n.previsao)
@@ -131,12 +133,12 @@ service cloud.firestore {
     }
 
     // ---------- Prazo real das marcas ----------
-    // Só muda junto com um "Produto chegou".
+    // Só muda junto com o registro da chegada, por compras ou pela separação.
     match /marcas/{id} {
       function m() { return request.resource.data; }
       function f() { return getAfter(/databases/$(database)/documents/faltas/$(m().ultimaFalta)).data; }
       allow read: if ativo();
-      allow create, update: if doSetor('compras')
+      allow create, update: if (doSetor('compras') || doSetor('separacao'))
         && m().keys().hasOnly(['nome', 'chegadas', 'somaDias', 'comPrevisao', 'atrasos', 'somaAtraso', 'ultimaFalta'])
         && m().chegadas == (resource == null ? 0 : resource.data.chegadas) + 1
         && m().somaDias is number && m().somaDias >= (resource == null ? 0 : resource.data.somaDias)

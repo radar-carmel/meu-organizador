@@ -118,7 +118,7 @@ dialog form, dialog .corpo { display: grid; gap: 16px; }
 }
 @media (max-width: 640px) {
   header { padding: 6px 12px; } main { padding: 16px 12px; }
-  nav { order: 3; flex: 1 0 100%; } .quem { margin-left: auto; } .logo { font-size: 16px; }
+  nav { order: 3; flex: 1 0 100%; gap: 0; } nav button { padding: 8px 9px; font-size: 15px; } .quem { margin-left: auto; } .logo { font-size: 16px; }
   .quem > span { display: none; } .item:only-child .link { display: none; }
   .manual, .filtros { grid-template-columns: minmax(0, 1fr); }
 }

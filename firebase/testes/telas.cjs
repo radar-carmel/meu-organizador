@@ -104,10 +104,15 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
 
   await agir(ate, '48210', 'Cliente aguarda', 'Refletor'); await agir(ate, '48222', 'Cliente aguarda'); await agir(ate, '48230', 'Não aguarda');
   await agir(ate, '48230', 'Devolução concluída'); ok('não aguarda, devolvido');
+  await ir(sep, 'Chegadas'); await cartao(sep, '48222').waitFor(); await cartao(sep, '48210', 'Refletor').waitFor();
+  assert.equal(await sep.getByRole('button', { name: 'Data mudou' }).count(), 0); await foto(sep, '13-chegadas'); await largura(sep, 'chegadas');
   await agir(com, '48222', 'Data mudou', '', d => d.getByLabel('Data prevista').fill(dia(9)));
   await cartao(ate, '48222').getByText(dia(9).split('-').reverse().join('/')).waitFor(); ok('data mudou volta ao atendimento');
   await agir(com, '48210', 'Produto chegou', 'Refletor');
   await ir(sep, 'Minha fila'); await agir(sep, '48210', 'Pedido enviado'); ok('aguarda, chegou, enviado');
+
+  await agir(ate, '48210', 'Cliente aguarda', 'Lâmpada'); await ir(sep, 'Chegadas');
+  await agir(sep, '48210', 'Chegou e foi enviado'); await visivel(sep, 'Nenhum produto aguardando'); ok('separação vê marcas aguardadas e encerra na chegada');
 
   // Duas pessoas na mesma falta: a segunda é recusada.
   await cartao(ate, '48222').getByRole('button', { name: 'Cliente aguarda' }).click();
@@ -119,7 +124,7 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await com.getByLabel('Comentário').fill(xss); await com.getByRole('button', { name: 'Comentar' }).click(); await com.locator('dialog').waitFor({ state: 'detached' });
   await cartao(com, '48231').getByRole('button', { name: 'Detalhes' }).click(); await com.locator('dialog').getByText(xss).waitFor(); await com.getByRole('button', { name: 'Fechar' }).click();
   await ir(adm, 'Painel geral'); await adm.locator('.coluna').getByText('Fixbem').waitFor(); await foto(adm, '06-painel-geral'); await largura(adm, 'painel');
-  await adm.locator('.coluna .cartao', { hasText: 'Nota 48210' }).first().click(); await adm.locator('.historico li').nth(1).waitFor(); await foto(adm, '07-detalhe'); await adm.getByRole('button', { name: 'Fechar' }).click();
+  await adm.locator('.coluna .cartao', { hasText: 'Nota 48222' }).first().click(); await adm.locator('.historico li').nth(1).waitFor(); await foto(adm, '07-detalhe'); await adm.getByRole('button', { name: 'Fechar' }).click();
   await adm.getByRole('button', { name: 'Ver encerradas' }).click(); await visivel(adm, 'Finalizado');
   await adm.getByLabel('Buscar').fill('48231'); assert.equal(await adm.locator('.coluna .cartao').count(), 1); await adm.getByLabel('Buscar').fill('');
   await ir(ate, 'Painel geral'); await ate.locator('.abas button').first().waitFor(); await largura(ate, 'painel no celular'); await foto(ate, '10-painel-celular');

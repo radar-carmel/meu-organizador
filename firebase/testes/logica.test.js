@@ -50,6 +50,11 @@ test('lista da marca soma o mesmo SKU', () => {
   const t = L.listaDaMarca('Philips', [{ sku: '1', produto: 'A', quantidade: 2 }, { sku: '1', produto: 'A', quantidade: 3 }, { sku: '2', produto: 'B', quantidade: 1 }]);
   assert.match(t, /1 - A: 5 un\./); assert.match(t, /2 - B: 1 un\./);
 });
+test('marcas aguardadas: a mais próxima primeiro', () => {
+  const f = (marca, previsao, quantidade) => ({ marca, previsao, quantidade });
+  const r = L.chegadasPorMarca([f('B', null, 1), f('A', '2026-12-30', 2), f('C', '2026-12-28', 1), f('a', '2026-12-29', 3)]);
+  assert.deepEqual(r.map(g => [g.nome, g.proxima, g.unidades]), [['C', '2026-12-28', 1], ['A', '2026-12-29', 5], ['B', null, 1]]);
+});
 test('prazo real da marca', () => {
   assert.match(L.prazoDaMarca({ chegadas: 4 }), /poucos dados/);
   assert.equal(L.prazoDaMarca({ chegadas: 5, somaDias: 40, comPrevisao: 5, atrasos: 2, somaAtraso: 6 }),

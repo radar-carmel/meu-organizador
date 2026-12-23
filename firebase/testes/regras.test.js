@@ -86,6 +86,7 @@ const PASSOS = [
   ['ate', 'cliente_nao_aguarda', 'cliente', 'devolucao', {}],
   ['com', 'previsao_alterada', 'chegada', 'cliente', prev],
   ['com', 'chegou', 'chegada', 'envio', { chegouEm: agora }],
+  ['sep', 'chegou_enviado', 'chegada', 'finalizado', { chegouEm: agora, ...fim }],
   ['sep', 'enviado', 'envio', 'finalizado', fim],
   ['ate', 'devolvido', 'devolucao', 'cancelado', fim],
   ['adm', 'anulada', 'cliente', 'anulada', fim]
@@ -129,6 +130,17 @@ test('histórico e faltas não podem ser apagados nem reescritos', async () => {
 test('catálogo: só admin grava', async () => {
   await assertFails(setDoc(doc(como('com'), 'catalogo/a'), { itens: '[]' })); await assertFails(setDoc(doc(como('com'), 'config/catalogo'), { versao: 'x' }));
   await assertSucceeds(setDoc(doc(como('adm'), 'catalogo/a'), { itens: '[]' })); await assertSucceeds(getDoc(doc(como('sep'), 'catalogo/a')));
+});
+test('separação encerra na chegada e soma o prazo da marca', async () => {
+  await semear('chegada');
+  const db = como('sep'), b = writeBatch(db);
+  b.update(doc(db, 'faltas/f'), { etapa: 'finalizado', etapaDesde: agora, chegouEm: agora, ...fim, versao: 2 });
+  b.set(doc(db, 'faltas/f/historico/2'), hist('sep', 2, 'chegou_enviado', 'chegada', 'finalizado'));
+  b.set(doc(db, 'marcas/m'), { nome: 'M', chegadas: 1, somaDias: 1, comPrevisao: 0, atrasos: 0, somaAtraso: 0, ultimaFalta: 'f' });
+  await assertSucceeds(b.commit());
+  await semear('chegada');
+  await assertFails(passo('sep', 'chegou', 'chegada', 'envio', { chegouEm: agora }));
+  await assertFails(passo('sep', 'chegou_enviado', 'chegada', 'finalizado', fim)); // sem data de chegada
 });
 test('prazo da marca só muda junto com a chegada', async () => {
   const m = { nome: 'M', chegadas: 1, somaDias: 1, comPrevisao: 0, atrasos: 0, somaAtraso: 0, ultimaFalta: 'f' };

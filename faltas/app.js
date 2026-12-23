@@ -170,7 +170,7 @@ function assinar() {
   paradas.push(onSnapshot(doc(db, 'config', 'catalogo'), s => { if (s.exists()) carregarCatalogo(s.data()); }, () => {}));
 }
 
-const cuida = etapa => E.perfil.admin || ETAPAS[etapa]?.setor === E.perfil.setor;
+const pode = a => E.perfil.admin || (a.setor || ETAPAS[a.de]?.setor) === E.perfil.setor;
 const minhaFila = () => E.faltas.filter(f => {
   const setor = ETAPAS[f.etapa]?.setor;
   return E.perfil.admin ? !E.setorFila || setor === E.setorFila : setor === E.perfil.setor;
@@ -260,7 +260,7 @@ function mudar(falta, acao, { previsao = null, detalhe = '' } = {}) {
     const versao = f.versao + 1, novo = { versao };
     const para = ACOES[acao].para || f.etapa;
     let marca = null;
-    if (acao === 'chegou') {
+    if (acao === 'chegou' || acao === 'chegou_enviado') {
       const refM = doc(db, 'marcas', L.idMarca(f.marca));
       const m = (await tx.get(refM)).data() || { chegadas: 0, somaDias: 0, comPrevisao: 0, atrasos: 0, somaAtraso: 0 };
       const atraso = f.primeiraPrevisao ? Math.max(0, L.diasEntre(f.primeiraPrevisao, L.dataLocal(new Date()))) : 0;
@@ -295,12 +295,12 @@ function prazo(marca) {
 }
 
 // ---------- Estrutura ----------
-const TELAS = { fila: ['Minha fila', telaFila], painel: ['Painel geral', telaPainel], nova: ['Nova falta', telaNova],
+const TELAS = { fila: ['Minha fila', telaFila], painel: ['Painel geral', telaPainel], nova: ['Nova falta', telaNova], chegadas: ['Chegadas', telaChegadas],
   resumo: ['Resumo', telaResumo], produtos: ['Produtos', telaProdutos], equipe: ['Equipe', telaEquipe] };
 
 function montar() {
   const p = E.perfil;
-  const telas = ['fila', 'painel', ...(p.admin || p.setor === 'separacao' ? ['nova'] : []), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
+  const telas = ['fila', 'painel', ...(p.admin || p.setor === 'separacao' ? ['nova', 'chegadas'] : []), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
   const som = h('button', { class: 'link', 'aria-pressed': 'true', onclick: () => {
     E.som = !E.som; som.textContent = E.som ? 'Som ligado' : 'Som desligado'; som.setAttribute('aria-pressed', E.som);
   } }, 'Som ligado');
@@ -345,8 +345,7 @@ function resumoCartao(f) {
     outras > 0 && h('small', null, `Mais ${outras} ${outras === 1 ? 'item' : 'itens'} desta nota em aberto`)];
 }
 function botoes(f) {
-  if (!cuida(f.etapa)) return [];
-  return Object.entries(ACOES).filter(([, a]) => a.de === f.etapa).map(([id, a], i) =>
+  return Object.entries(ACOES).filter(([, a]) => a.de === f.etapa && pode(a)).map(([id, a], i) =>
     h('button', { class: i === 0 ? 'forte' : '', onclick: () => dialogoAcao(f, id) }, a.botao));
 }
 const cartao = f => h('article', { class: 'cartao' }, resumoCartao(f),
@@ -375,6 +374,28 @@ function telaFila(main) {
         h('div', { class: 'lista' }, g.faltas.map(cartao)))),
       ...(outras.length ? [h('section', { class: 'grupo' }, verificar.length ? h('div', { class: 'topo' }, h('h2', null, 'Outras pendências')) : null, h('div', { class: 'lista' }, outras.map(cartao)))] : []),
       ...(espera.length ? [h('section', { class: 'grupo' }, h('div', { class: 'topo' }, h('h2', null, `Aguardando chegada (${espera.length})`)), h('div', { class: 'lista' }, espera.map(cartao)))] : []));
+  };
+  desenhar();
+}
+
+// ---------- Aguardando chegada (separação) ----------
+function telaChegadas(main) {
+  const lista = h('div');
+  const filtro = h('select', { id: 'marcachegada', 'aria-label': 'Marca', onchange: () => desenhar() });
+  main.append(topo('Aguardando chegada', filtro), lista);
+  desenhar = () => {
+    if (!E.carregou) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Carregando…'));
+    const grupos = L.chegadasPorMarca(E.faltas.filter(f => f.etapa === 'chegada')), atual = filtro.value;
+    if (document.activeElement !== filtro || !filtro.options.length) {
+      filtro.replaceChildren(h('option', { value: '' }, 'Todas as marcas'), ...grupos.map(g => h('option', { value: g.id }, `${g.nome} (${g.faltas.length})`)));
+      filtro.value = grupos.some(g => g.id === atual) ? atual : '';
+    }
+    const vis = grupos.filter(g => !filtro.value || g.id === filtro.value);
+    if (!vis.length) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Nenhum produto aguardando chegada.'));
+    lista.replaceChildren(...vis.map(g => h('section', { class: 'grupo' },
+      h('div', { class: 'topo' }, h('div', null, h('h2', null, g.nome),
+        h('p', { class: 'suave' }, `${g.faltas.length} ${g.faltas.length === 1 ? 'pedido' : 'pedidos'} · ${g.unidades} un. · ${g.proxima ? `próxima previsão ${L.dataBR(g.proxima)}` : 'sem previsão'}`))),
+      h('div', { class: 'lista' }, g.faltas.map(cartao)))));
   };
   desenhar();
 }

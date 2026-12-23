@@ -21,6 +21,7 @@ export const ACOES = {
   cliente_nao_aguarda: { de: 'cliente', para: 'devolucao', botao: 'Não aguarda', feito: 'informou que o cliente não aguarda' },
   chegou:              { de: 'chegada', para: 'envio', botao: 'Produto chegou', feito: 'registrou a chegada do produto' },
   previsao_alterada:   { de: 'chegada', para: 'cliente', botao: 'Data mudou', feito: 'mudou a previsão' },
+  chegou_enviado:      { de: 'chegada', para: 'finalizado', setor: 'separacao', botao: 'Chegou e foi enviado', feito: 'registrou a chegada e enviou o pedido' },
   enviado:             { de: 'envio', para: 'finalizado', botao: 'Pedido enviado', feito: 'enviou o pedido' },
   devolvido:           { de: 'devolucao', para: 'cancelado', botao: 'Devolução concluída', feito: 'concluiu a devolução' },
   anulada:             { para: 'anulada', botao: 'Anular registro', feito: 'anulou o registro' },
@@ -74,6 +75,15 @@ export function porMarca(faltas) {
     g.get(id).faltas.push(f);
   }
   return [...g.values()].sort((a, b) => b.faltas.length - a.faltas.length || a.nome.localeCompare(b.nome));
+}
+
+// Marcas aguardadas: a que chega primeiro no topo, sem previsão por último.
+export function chegadasPorMarca(faltas) {
+  const data = f => f.previsao || '9999';
+  return porMarca(faltas).map(g => {
+    g.faltas.sort((a, b) => data(a).localeCompare(data(b)));
+    return { ...g, proxima: g.faltas[0].previsao, unidades: g.faltas.reduce((t, f) => t + f.quantidade, 0) };
+  }).sort((a, b) => (a.proxima || '9999').localeCompare(b.proxima || '9999') || a.nome.localeCompare(b.nome));
 }
 
 export function listaDaMarca(nome, faltas) {
