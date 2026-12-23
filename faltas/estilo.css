@@ -64,7 +64,7 @@ main { max-width: 1440px; margin: auto; padding: 24px; }
 .abas { display: none; gap: 6px; overflow-x: auto; margin-bottom: 14px; padding: 3px; }
 .abas button { flex: none; }
 .abas button[aria-pressed=true] { background: var(--text); color: #fff; }
-.quadro { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.quadro { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .coluna { padding: 12px; background: var(--surface2); border-radius: 12px; display: grid; gap: 10px; }
 .coluna h2 { font: 600 15px 'DM Sans', sans-serif; }
 .coluna .cartao { padding: 12px; width: 100%; text-align: left; font-weight: 400; }
@@ -110,7 +110,7 @@ dialog form, dialog .corpo { display: grid; gap: 16px; }
 #avisos div { padding: 12px 18px; border-radius: 10px; background: var(--text); color: #fff; box-shadow: var(--shadow); }
 #avisos .ruim { background: var(--vermelho); }
 
-@media (max-width: 1000px) {
+@media (max-width: 1100px) {
   .abas { display: flex; }
   .quadro { grid-template-columns: minmax(0, 1fr); }
   .coluna:not(.ativa) { display: none; }

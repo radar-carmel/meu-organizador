@@ -86,8 +86,9 @@ const PASSOS = [
   ['ate', 'cliente_nao_aguarda', 'cliente', 'devolucao', {}],
   ['com', 'previsao_alterada', 'chegada', 'cliente', prev],
   ['com', 'chegou', 'chegada', 'envio', { chegouEm: agora }],
-  ['sep', 'chegou_enviado', 'chegada', 'finalizado', { chegouEm: agora, ...fim }],
-  ['sep', 'enviado', 'envio', 'finalizado', fim],
+  ['sep', 'chegou_enviado', 'chegada', 'avisar', { chegouEm: agora }],
+  ['sep', 'enviado', 'envio', 'avisar', {}],
+  ['ate', 'cliente_avisado', 'avisar', 'finalizado', fim],
   ['ate', 'devolvido', 'devolucao', 'cancelado', fim],
   ['adm', 'anulada', 'cliente', 'anulada', fim]
 ];
@@ -102,7 +103,7 @@ for (const [dono, acao, de, para, d] of PASSOS) test(`passo ${acao}`, async () =
   await assertFails(passo(dono, acao, de, para, d));                             // repetição, versão velha
 });
 test('admin age em qualquer etapa, mas não pula etapas', async () => {
-  await semear('envio'); await assertSucceeds(passo('adm', 'enviado', 'envio', 'finalizado', fim));
+  await semear('envio'); await assertSucceeds(passo('adm', 'enviado', 'envio', 'avisar'));
   await semear('previsao'); await assertFails(passo('adm', 'enviado', 'previsao', 'finalizado', fim));
   await assertFails(passo('com', 'chegou', 'previsao', 'envio', { chegouEm: agora }));
 });
@@ -131,16 +132,17 @@ test('catálogo: só admin grava', async () => {
   await assertFails(setDoc(doc(como('com'), 'catalogo/a'), { itens: '[]' })); await assertFails(setDoc(doc(como('com'), 'config/catalogo'), { versao: 'x' }));
   await assertSucceeds(setDoc(doc(como('adm'), 'catalogo/a'), { itens: '[]' })); await assertSucceeds(getDoc(doc(como('sep'), 'catalogo/a')));
 });
-test('separação encerra na chegada e soma o prazo da marca', async () => {
+test('separação registra chegada e envio, soma o prazo da marca, mas não finaliza', async () => {
   await semear('chegada');
   const db = como('sep'), b = writeBatch(db);
-  b.update(doc(db, 'faltas/f'), { etapa: 'finalizado', etapaDesde: agora, chegouEm: agora, ...fim, versao: 2 });
-  b.set(doc(db, 'faltas/f/historico/2'), hist('sep', 2, 'chegou_enviado', 'chegada', 'finalizado'));
+  b.update(doc(db, 'faltas/f'), { etapa: 'avisar', etapaDesde: agora, chegouEm: agora, versao: 2 });
+  b.set(doc(db, 'faltas/f/historico/2'), hist('sep', 2, 'chegou_enviado', 'chegada', 'avisar'));
   b.set(doc(db, 'marcas/m'), { nome: 'M', chegadas: 1, somaDias: 1, comPrevisao: 0, atrasos: 0, somaAtraso: 0, ultimaFalta: 'f' });
   await assertSucceeds(b.commit());
   await semear('chegada');
   await assertFails(passo('sep', 'chegou', 'chegada', 'envio', { chegouEm: agora }));
-  await assertFails(passo('sep', 'chegou_enviado', 'chegada', 'finalizado', fim)); // sem data de chegada
+  await assertFails(passo('sep', 'chegou_enviado', 'chegada', 'avisar')); // sem data de chegada
+  await assertFails(passo('sep', 'chegou_enviado', 'chegada', 'finalizado', { chegouEm: agora, ...fim }));
 });
 test('prazo da marca só muda junto com a chegada', async () => {
   const m = { nome: 'M', chegadas: 1, somaDias: 1, comPrevisao: 0, atrasos: 0, somaAtraso: 0, ultimaFalta: 'f' };

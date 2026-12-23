@@ -7,6 +7,7 @@ export const ETAPAS = {
   cliente:    { nome: 'Falar com o cliente', setor: 'atendimento', aberta: true },
   chegada:    { nome: 'Aguardando chegada', setor: 'compras', aberta: true },
   envio:      { nome: 'Separar e enviar', setor: 'separacao', aberta: true },
+  avisar:     { nome: 'Avisar o cliente', setor: 'atendimento', aberta: true },
   devolucao:  { nome: 'Cancelar e devolver', setor: 'atendimento', aberta: true },
   finalizado: { nome: 'Finalizado', aberta: false },
   cancelado:  { nome: 'Cancelado', aberta: false },
@@ -21,8 +22,9 @@ export const ACOES = {
   cliente_nao_aguarda: { de: 'cliente', para: 'devolucao', botao: 'Não aguarda', feito: 'informou que o cliente não aguarda' },
   chegou:              { de: 'chegada', para: 'envio', botao: 'Produto chegou', feito: 'registrou a chegada do produto' },
   previsao_alterada:   { de: 'chegada', para: 'cliente', botao: 'Data mudou', feito: 'mudou a previsão' },
-  chegou_enviado:      { de: 'chegada', para: 'finalizado', setor: 'separacao', botao: 'Chegou e foi enviado', feito: 'registrou a chegada e enviou o pedido' },
-  enviado:             { de: 'envio', para: 'finalizado', botao: 'Pedido enviado', feito: 'enviou o pedido' },
+  chegou_enviado:      { de: 'chegada', para: 'avisar', setor: 'separacao', botao: 'Chegou e foi enviado', feito: 'registrou a chegada e enviou o pedido' },
+  enviado:             { de: 'envio', para: 'avisar', botao: 'Pedido enviado', feito: 'enviou o pedido' },
+  cliente_avisado:     { de: 'avisar', para: 'finalizado', botao: 'Cliente avisado', feito: 'avisou o cliente do envio' },
   devolvido:           { de: 'devolucao', para: 'cancelado', botao: 'Devolução concluída', feito: 'concluiu a devolução' },
   anulada:             { para: 'anulada', botao: 'Anular registro', feito: 'anulou o registro' },
   comentario:          { feito: 'comentou' }
@@ -52,7 +54,7 @@ export function horasUteis(de, ate, exp) {
 
 export function alerta(f, agora, limites, exp) {
   if (f.etapa === 'chegada') return f.previsao && f.previsao < dataLocal(agora) ? 'vermelho' : '';
-  if (f.etapa !== 'previsao' && f.etapa !== 'cliente') return '';
+  if (!['previsao', 'cliente', 'avisar'].includes(f.etapa)) return '';
   const h = horasUteis(f.etapaDesde, agora, exp);
   return h >= limites.vermelho ? 'vermelho' : h >= limites.amarelo ? 'amarelo' : '';
 }

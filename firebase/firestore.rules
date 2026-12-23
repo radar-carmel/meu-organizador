@@ -55,19 +55,19 @@ service cloud.firestore {
           'previsao_informada':  ['compras', 'previsao', 'cliente', ['previsao', 'primeiraPrevisao', 'respondidaEm']],
           'previsao_alterada':   ['compras', 'chegada', 'cliente', ['previsao', 'primeiraPrevisao']],
           'chegou':              ['compras', 'chegada', 'envio', ['chegouEm']],
-          'chegou_enviado':      ['separacao', 'chegada', 'finalizado', ['chegouEm', 'aberta', 'fechadaEm']],
+          'chegou_enviado':      ['separacao', 'chegada', 'avisar', ['chegouEm']],
           'cliente_aguarda':     ['atendimento', 'cliente', 'chegada', []],
           'cliente_nao_aguarda': ['atendimento', 'cliente', 'devolucao', []],
           'devolvido':           ['atendimento', 'devolucao', 'cancelado', ['aberta', 'fechadaEm']],
-          'enviado':             ['separacao', 'envio', 'finalizado', ['aberta', 'fechadaEm']]
+          'enviado':             ['separacao', 'envio', 'avisar', []],
+          'cliente_avisado':     ['atendimento', 'avisar', 'finalizado', ['aberta', 'fechadaEm']]
         };
       }
       function fechou(n) { return n.aberta == false && n.fechadaEm == request.time; }
       function extras(acao, n, o) {
-        return acao in ['cliente_aguarda', 'cliente_nao_aguarda']
-          || (acao == 'chegou' && n.chegouEm == request.time)
-          || (acao == 'chegou_enviado' && n.chegouEm == request.time && fechou(n))
-          || (acao in ['enviado', 'devolvido'] && fechou(n))
+        return acao in ['cliente_aguarda', 'cliente_nao_aguarda', 'enviado']
+          || (acao in ['chegou', 'chegou_enviado'] && n.chegouEm == request.time)
+          || (acao in ['cliente_avisado', 'devolvido'] && fechou(n))
           || (acao in ['previsao_informada', 'previsao_alterada']
             && dataOuVazio(n.previsao)
             && n.primeiraPrevisao == (o.primeiraPrevisao != null ? o.primeiraPrevisao : n.previsao)

@@ -7,7 +7,7 @@ export const firebaseConfig = {
   appId: "1:736074923250:web:687587020b11c71bb0e46b"
 };
 
-// Alertas nas etapas "Verificar previsão" e "Falar com o cliente", em horas de expediente.
+// Alertas nas etapas "Verificar previsão", "Falar com o cliente" e "Avisar o cliente", em horas de expediente.
 export const ALERTAS = { amarelo: 2, vermelho: 4 };
 
 // Só este horário conta para os alertas. Dias: 0 = domingo ... 6 = sábado.
