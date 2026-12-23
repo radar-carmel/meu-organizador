@@ -83,6 +83,7 @@ main { max-width: 1440px; margin: auto; padding: 24px; }
 .sugestoes { border: 1px solid #A9A4C4; border-radius: 8px; overflow: hidden; }
 .sugestoes button { display: block; width: 100%; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; text-align: left; font-weight: 500; }
 .espera { padding: 12px 16px; color: var(--text-muted); }
+.comentario { margin-top: 4px; padding-left: 10px; border-left: 3px solid var(--border); font-size: 15px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .escolhido { padding: 10px 12px; border-radius: 8px; background: var(--ok-light); }
 .erro { color: var(--vermelho); font-weight: 600; }
 .atencao { padding: 10px 12px; border-radius: 8px; background: var(--amarelo-light); color: var(--amarelo); }

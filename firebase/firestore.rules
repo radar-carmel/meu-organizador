@@ -86,14 +86,18 @@ service cloud.firestore {
         let p = perfil();
         let acao = registro().acao;
         let campos = n.diff(o).affectedKeys();
-        return p.ativo == true && o.aberta == true && n.versao == o.versao + 1 && (
-          // Todos os setores podem comentar. É a única coisa que a logística registra.
-          (acao == 'comentario' && campos.hasOnly(['versao']))
-          || (acao == 'compras_trocada' && (p.admin == true || p.setor == setorCompras(o))
+        return p.ativo == true && n.versao == o.versao + 1 && (
+          // Todos os setores podem comentar, até em nota encerrada. É a única coisa que a logística registra.
+          (acao == 'comentario' && campos.hasOnly(['versao', 'comentario']) && (!('comentario' in campos)
+            || n.comentario == { 'nome': p.nome, 'texto': registro().detalhe, 'em': request.time }))
+          || (o.aberta == true && mudancaDeAberta(acao, n, o, p, campos)));
+      }
+      function mudancaDeAberta(acao, n, o, p, campos) {
+        return (acao == 'compras_trocada' && (p.admin == true || p.setor == setorCompras(o))
             && campos.hasOnly(['versao', 'epi']) && n.epi is bool && n.epi != o.get('epi', false))
           || (acao == 'anulada' && p.admin == true && n.etapa == 'anulada' && n.etapaDesde == request.time
             && campos.hasOnly(['etapa', 'etapaDesde', 'versao', 'aberta', 'fechadaEm']) && fechou(n))
-          || (acao in passos() && passoValido(passos()[acao], acao, n, o, p, campos)));
+          || (acao in passos() && passoValido(passos()[acao], acao, n, o, p, campos));
       }
       function passoValido(r, acao, n, o, p, campos) {
         return (p.admin == true || p.setor == (r[0] == 'compras' ? setorCompras(o) : r[0])) && (o.etapa == r[1] || (acao == 'chegou_antes' && o.etapa == 'previsao')) && n.etapa == r[2]

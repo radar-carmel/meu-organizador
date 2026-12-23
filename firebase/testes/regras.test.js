@@ -57,7 +57,7 @@ test('leitura: só perfil ativo', async () => {
     for (const c of ['faltas', 'catalogo', 'marcas', 'config', 'faltas/f/historico']) await assertFails(getDocs(collection(como(u), c)));
   }
 });
-test('logística: consulta tudo e só grava comentário em falta aberta', async () => {
+test('logística: consulta tudo e só grava comentário', async () => {
   await semear('previsao');
   const db = como('log');
   await assertSucceeds(getDocs(query(collection(db, 'faltas'), where('nota', '==', '1'))));
@@ -68,7 +68,12 @@ test('logística: consulta tudo e só grava comentário em falta aberta', async 
   await assertFails(comentar('log', 'previsao', {}, { nome: 'Outra pessoa' })); await assertFails(comentar('log', 'previsao', {}, { detalhe: 'x'.repeat(501) }));
   await assertFails(comentar('ina')); await assertFails(comentar('estranho'));
   await assertSucceeds(comentar('log')); await semear('previsao'); await assertSucceeds(comentar('com'));
-  await semear('finalizado', { aberta: false }); await assertFails(comentar('log', 'finalizado'));
+  // Encerrada aceita comentário e mais nada; o do cartão é igual ao do histórico.
+  const cartao = (nome, texto) => ({ comentario: { nome, texto, em: serverTimestamp() } }), fechada = { aberta: false, fechadaEm: new Date() };
+  await semear('finalizado', fechada); await assertFails(comentar('log', 'finalizado', { aberta: true })); await assertFails(comentar('log', 'finalizado', { fechadaEm: serverTimestamp() }));
+  await assertFails(comentar('ina', 'finalizado')); await assertSucceeds(comentar('log', 'finalizado', cartao('Log', 'x')));
+  await semear('previsao'); for (const c of [cartao('Outra', 'x'), cartao('Log', 'outro texto'), { comentario: { nome: 'Log', texto: 'x', em: new Date(0) } }, { comentario: { ...cartao('Log', 'x').comentario, extra: 1 } }, { comentario: 'x' }]) await assertFails(comentar('log', 'previsao', c));
+  await assertSucceeds(comentar('log', 'previsao', cartao('Log', 'x')));
   for (const [, acao, de, para, d] of PASSOS) { await semear(de); await assertFails(passo('log', acao, de, para, d)); }
   await assertSucceeds(setDoc(doc(como('adm'), 'perfis/novo'), PERFIS.log));
   await assertFails(setDoc(doc(como('adm'), 'perfis/novo2'), { ...PERFIS.log, setor: 'outro' }));

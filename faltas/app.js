@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=9465c4e528';
-import * as L from './logica.js?v=9465c4e528';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=8334edc863';
+import * as L from './logica.js?v=8334edc863';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -161,6 +161,7 @@ const hora = t => t?.toDate ? t.toDate() : t ?? null;
 function lerFalta(s) {
   const d = s.data({ serverTimestamps: 'estimate' });
   for (const c of ['criadoEm', 'etapaDesde', 'respondidaEm', 'chegouEm', 'fechadaEm']) d[c] = hora(d[c]);
+  if (d.comentario) d.comentario.em = hora(d.comentario.em);
   return { id: s.id, ...d };
 }
 
@@ -264,7 +265,8 @@ function mudar(falta, acao, { previsao = null, detalhe = '' } = {}) {
   return runTransaction(db, async tx => {
     const s = await tx.get(ref);
     const f = s.exists() && lerFalta(s);
-    if (!f || f.versao !== falta.versao) throw new Aviso('Outra pessoa acabou de mexer nesta falta. Confira como ela está agora.');
+    // Comentário não depende da etapa: vale mesmo que a falta tenha andado enquanto a pessoa escrevia.
+    if (!f || (acao !== 'comentario' && f.versao !== falta.versao)) throw new Aviso('Outra pessoa acabou de mexer nesta falta. Confira como ela está agora.');
     const versao = f.versao + 1, novo = { versao };
     const para = ACOES[acao].para || f.etapa;
     let marca = null;
@@ -281,14 +283,15 @@ function mudar(falta, acao, { previsao = null, detalhe = '' } = {}) {
       novo.chegouEm = serverTimestamp();
     }
     if (acao === 'compras_trocada') { novo.epi = !f.epi; detalhe = [SETORES[L.setorCompras(novo)], detalhe].filter(Boolean).join('. '); }
-    else if (acao !== 'comentario') { novo.etapa = para; novo.etapaDesde = serverTimestamp(); }
+    else if (acao === 'comentario') novo.comentario = { nome: E.perfil.nome, texto: detalhe, em: serverTimestamp() };
+    else { novo.etapa = para; novo.etapaDesde = serverTimestamp(); }
     if (acao === 'previsao_informada' || acao === 'previsao_alterada') {
       novo.previsao = previsao;
       novo.primeiraPrevisao = f.primeiraPrevisao || previsao;
       detalhe = [L.dataBR(previsao), detalhe].filter(Boolean).join('. ');
     }
     if (acao === 'previsao_informada') novo.respondidaEm = serverTimestamp();
-    if (!ETAPAS[para].aberta) { novo.aberta = false; novo.fechadaEm = serverTimestamp(); }
+    if (f.aberta && !ETAPAS[para].aberta) { novo.aberta = false; novo.fechadaEm = serverTimestamp(); }
     tx.update(ref, novo);
     tx.set(doc(ref, 'historico', String(versao)), historico(versao, acao, f.etapa, para, detalhe));
     if (marca) { tx.set(...marca); prazos.delete(marca[0].id); }
@@ -361,12 +364,18 @@ const etiquetaTempo = f => {
 const mesmaNota = f => E.faltas.filter(x => x.nota === f.nota && x.id !== f.id).length;
 
 const descricao = f => h('div', null, h('div', { class: 'produto' }, f.produto),
-  h('small', null, [f.sku && `SKU ${f.sku}`, f.marca, f.epi && !ehCompras() && 'EPI', `${f.quantidade} un.`].filter(Boolean).join(' · ')));
+  h('small', null, [f.sku && `SKU ${f.sku}`, f.marca, f.epi && !ehCompras() && 'EPI', `${f.quantidade} un.`].filter(Boolean).join(' · ')),
+  f.comentario && h('div', { class: 'comentario' }, h('strong', null, f.comentario.nome), `, ${f.comentario.em?.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) || 'agora'}: ${f.comentario.texto}`));
 // Cartão só de leitura: consulta e encerradas.
-const cartaoFixo = (f, titulo, etiqueta, texto) => h('article', { class: 'cartao' },
-  h('div', { class: 'cab' }, h('span', { class: 'nota' }, titulo), h('span', { class: 'tempo' }, etiqueta)),
-  h('div', { class: 'meio' }, descricao(f), h('div', null, texto)),
-  h('div', { class: 'fim' }, h('button', { onclick: () => dialogoDetalhe(f) }, f.aberta && soConsulta() ? 'Detalhes e comentário' : 'Detalhes')));
+function cartaoFixo(f, titulo, etiqueta, texto) {
+  // A lista de encerradas não é ao vivo: o cartão se refaz depois de um comentário.
+  const aoComentar = c => el.replaceWith(cartaoFixo({ ...f, comentario: c }, titulo, etiqueta, texto));
+  const el = h('article', { class: 'cartao' },
+    h('div', { class: 'cab' }, h('span', { class: 'nota' }, titulo), h('span', { class: 'tempo' }, etiqueta)),
+    h('div', { class: 'meio' }, descricao(f), h('div', null, texto)),
+    h('div', { class: 'fim' }, h('button', { onclick: () => dialogoDetalhe(f, aoComentar) }, soConsulta() ? 'Detalhes e comentário' : 'Detalhes')));
+  return el;
+}
 
 function resumoCartao(f, situacao) {
   const outras = mesmaNota(f);
@@ -675,7 +684,7 @@ function dialogoLote(g, faltas, acao) {
   });
 }
 
-function dialogoDetalhe(f) {
+function dialogoDetalhe(f, aoComentar) {
   const lista = h('ul', { class: 'historico' }, h('li', null, 'Carregando histórico…'));
   const texto = h('input', { maxlength: 400, 'aria-label': 'Comentário', placeholder: 'Comentário (sem dados do cliente)' });
   const d = abrirDialogo(`Nota ${f.nota}`, [
@@ -686,10 +695,14 @@ function dialogoDetalhe(f) {
     prazo(f.marca),
     h('div', { class: 'linha' }, [...botoes(f), f.aberta && botaoTroca(f)].filter(Boolean).map(b => { b.addEventListener('click', () => d.close()); return b; })),
     h('h3', null, 'Histórico'), lista,
-    f.aberta && h('form', { class: 'comentar', onsubmit: ev => {
+    h('form', { class: 'comentar', onsubmit: ev => {
       ev.preventDefault();
-      if (!texto.value.trim()) return;
-      executar(ev.submitter, async () => { await mudar(f, 'comentario', { detalhe: texto.value.trim() }); avisar('Comentário salvo.'); d.close(); });
+      const detalhe = texto.value.trim(); if (!detalhe) return;
+      executar(ev.submitter, async () => {
+        await mudar(f, 'comentario', { detalhe });
+        aoComentar?.({ nome: E.perfil.nome, texto: detalhe, em: new Date() });
+        avisar('Comentário salvo.'); d.close();
+      });
     } }, texto, h('button', { type: 'submit' }, 'Comentar')),
     h('div', { class: 'linha' }, h('button', { onclick: () => d.close() }, 'Fechar'),
       f.aberta && E.perfil.admin && h('button', { class: 'perigo', onclick: () => { d.close(); dialogoAcao(f, 'anulada'); } }, 'Anular registro'))
