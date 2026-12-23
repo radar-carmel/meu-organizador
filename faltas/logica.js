@@ -24,7 +24,7 @@ export const ACOES = {
   previsao_alterada:   { de: 'chegada', para: 'cliente', botao: 'Data mudou', feito: 'mudou a previsão' },
   chegou_enviado:      { de: 'chegada', para: 'avisar', setor: 'separacao', botao: 'Chegou e foi enviado', feito: 'registrou a chegada e enviou o pedido' },
   enviado:             { de: 'envio', para: 'avisar', botao: 'Pedido enviado', feito: 'enviou o pedido' },
-  cliente_avisado:     { de: 'avisar', para: 'finalizado', botao: 'Cliente avisado', feito: 'avisou o cliente do envio' },
+  cliente_avisado:     { de: 'avisar', para: 'finalizado', botao: 'Cliente informado', feito: 'informou o cliente do envio' },
   devolvido:           { de: 'devolucao', para: 'cancelado', botao: 'Devolução concluída', feito: 'concluiu a devolução' },
   anulada:             { para: 'anulada', botao: 'Anular registro', feito: 'anulou o registro' },
   comentario:          { feito: 'comentou' }

@@ -110,13 +110,13 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await cartao(ate, '48222').getByText(dia(9).split('-').reverse().join('/')).waitFor(); ok('data mudou volta ao atendimento');
   await agir(com, '48210', 'Produto chegou', 'Refletor');
   await ir(sep, 'Minha fila'); await agir(sep, '48210', 'Pedido enviado');
-  await agir(ate, '48210', 'Cliente avisado', 'Refletor'); ok('aguarda, chegou, enviado, cliente avisado');
+  await agir(ate, '48210', 'Cliente informado', 'Refletor'); ok('aguarda, chegou, enviado, cliente avisado');
 
   await agir(ate, '48210', 'Cliente aguarda', 'Lâmpada'); await ir(sep, 'Chegadas');
   await agir(sep, '48210', 'Chegou e foi enviado'); await visivel(sep, 'Nenhum produto aguardando'); ok('separação vê marcas aguardadas e registra o envio');
-  await cartao(ate, '48210').getByRole('button', { name: 'Cliente avisado' }).waitFor(); await foto(ate, '14-avisar');
-  await cartao(ate, '48210').getByRole('button', { name: 'Detalhes' }).click(); await ate.locator('dialog').getByRole('button', { name: 'WhatsApp: mensagem ao cliente' }).waitFor(); await ate.getByRole('button', { name: 'Fechar' }).click();
-  await agir(ate, '48210', 'Cliente avisado'); await cartao(ate, '48210').waitFor({ state: 'detached' }); ok('atendimento é informado, avisa o cliente e finaliza');
+  await cartao(ate, '48210').getByRole('button', { name: 'Cliente informado' }).waitFor(); await foto(ate, '14-avisar');
+  await cartao(ate, '48210').getByRole('button', { name: 'Detalhes' }).click(); await ate.locator('dialog').getByRole('button', { name: /avisar atendimento/ }).waitFor(); assert.equal(await ate.getByRole('button', { name: /mensagem ao cliente/ }).count(), 0); await ate.getByRole('button', { name: 'Fechar' }).click();
+  await agir(ate, '48210', 'Cliente informado'); await cartao(ate, '48210').waitFor({ state: 'detached' }); ok('atendimento é informado, avisa o cliente e finaliza');
 
   // Duas pessoas na mesma falta: a segunda é recusada.
   await cartao(ate, '48222').getByRole('button', { name: 'Cliente aguarda' }).click();

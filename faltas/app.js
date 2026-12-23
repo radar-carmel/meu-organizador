@@ -342,7 +342,7 @@ function resumoCartao(f) {
     h('div', null, h('div', { class: 'produto' }, f.produto),
       h('small', null, [f.sku && `SKU ${f.sku}`, f.marca, `${f.quantidade} un.`].filter(Boolean).join(' · '))),
     (f.etapa === 'cliente') && h('div', null, 'Previsão: ', h('strong', null, L.dataBR(f.previsao))),
-    (f.etapa === 'avisar') && h('div', { class: 'escolhido' }, 'Pedido enviado. Falta avisar o cliente.'),
+    (f.etapa === 'avisar') && h('div', { class: 'escolhido' }, 'Pedido enviado. Falta informar o cliente.'),
     outras > 0 && h('small', null, `Mais ${outras} ${outras === 1 ? 'item' : 'itens'} desta nota em aberto`)];
 }
 function botoes(f) {
@@ -574,12 +574,7 @@ function mensagens(f) {
   const item = `${f.produto}${f.sku ? ` (SKU ${f.sku})` : ''}, ${f.quantidade} un.`;
   return [
     ETAPAS[f.etapa].aberta && zap(`WhatsApp: avisar ${SETORES[ETAPAS[f.etapa].setor].toLowerCase()}`,
-      `Falta de estoque\nNota: ${f.nota}\nProduto: ${item}\nEtapa: ${ETAPAS[f.etapa].nome}${f.previsao ? `\nPrevisão: ${L.dataBR(f.previsao)}` : ''}`),
-    f.etapa === 'cliente' && zap('WhatsApp: mensagem ao cliente',
-      `Olá! Sobre o pedido da nota ${f.nota}: o produto ${f.produto} está em falta no momento. ` +
-      (f.previsao ? `A previsão de chegada é ${L.dataBR(f.previsao)}. Você pode aguardar?` : 'Ainda não temos previsão de chegada. Você prefere aguardar ou cancelar?')),
-    f.etapa === 'avisar' && zap('WhatsApp: mensagem ao cliente',
-      `Olá! Boa notícia sobre o pedido da nota ${f.nota}: o produto ${f.produto} chegou e já foi enviado para você.`)
+      `Falta de estoque\nNota: ${f.nota}\nProduto: ${item}\nEtapa: ${ETAPAS[f.etapa].nome}${f.previsao ? `\nPrevisão: ${L.dataBR(f.previsao)}` : ''}`)
   ];
 }
 
