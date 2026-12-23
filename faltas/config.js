@@ -1,10 +1,10 @@
 // Identificação pública do projeto no Firebase (não é senha: quem protege os dados são as regras).
 // Copie os valores de: Firebase > Configurações do projeto > Seus aplicativos.
 export const firebaseConfig = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  appId: ""
+  apiKey: "AIzaSyB1qgTB9SQHYJMvb58BgLdU3UJYaeo8Wrc",
+  authDomain: "carmel-sem-estoque.firebaseapp.com",
+  projectId: "carmel-sem-estoque",
+  appId: "1:736074923250:web:687587020b11c71bb0e46b"
 };
 
 // Alertas nas etapas "Verificar previsão" e "Falar com o cliente", em horas de expediente.
