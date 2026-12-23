@@ -194,6 +194,17 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await agir(eva, '48260', 'Enviar para Compras geral'); await cartao(com, '48260').waitFor(); await cartao(eva, '48260').waitFor({ state: 'detached' });
   await agir(com, '48260', 'Enviar para Compras EPI'); await cartao(eva, '48260').waitFor(); await cartao(com, '48260').waitFor({ state: 'detached' });
   await agir(eva, '48260', 'Informar previsão', '', d => d.getByLabel('Sem previsão').check()); await ir(ate, 'Minha fila'); await cartao(ate, '48260').waitFor(); ok('compras EPI e geral separadas, com troca de setor');
+  // Marcas de EPI vistas de outro aparelho, que tinha a lista antiga guardada.
+  const adm2 = await pessoa(), caixa = (p, m) => p.locator('.escolhas').getByLabel(m); await entrar(adm2, 'admin@example.com', 'admin-1234'); await visivel(adm2, 'Minha fila');
+  await ir(adm2, 'Produtos'); await caixa(adm2, 'Fixbem').waitFor(); await adm2.waitForTimeout(500); assert.equal(await caixa(adm2, 'Fixbem').isChecked(), true); await ir(adm2, 'Equipe');
+  await ir(adm, 'Produtos'); await caixa(adm, 'Vortex').check(); await adm.getByRole('button', { name: 'Salvar marcas de EPI' }).click(); await visivel(adm, 'Marcas salvas.');
+  await ir(adm2, 'Produtos'); await caixa(adm2, 'Vortex').waitFor(); await adm2.waitForTimeout(1500);
+  assert.equal(await caixa(adm2, 'Vortex').isChecked(), true, 'marca de EPI salva em outro aparelho não aparece marcada');
+  await visivel(adm2, 'Salvas como EPI: Fixbem, Vortex.'); await caixa(adm2, 'Aquabel').check(); await visivel(adm2, 'Há mudanças ainda não salvas'); await adm2.locator('#estadoepi').scrollIntoViewIfNeeded(); await foto(adm2, '25-epi-nao-salvo');
+  await caixa(adm, 'Vortex').uncheck(); await visivel(adm, 'Há mudanças ainda não salvas'); await adm.getByRole('button', { name: 'Salvar marcas de EPI' }).click(); await visivel(adm, 'Salvas como EPI: Fixbem.');
+  await adm2.waitForFunction(() => ![...document.querySelectorAll('.escolhas label')].find(l => l.textContent === 'Vortex').querySelector('input').checked); assert.equal(await caixa(adm2, 'Aquabel').isChecked(), true);
+  await caixa(adm2, 'Aquabel').uncheck(); await visivel(adm2, 'Salvas como EPI: Fixbem.'); await foto(adm2, '26-epi-salvo'); await adm2.reload(); await visivel(adm2, 'Minha fila'); await ir(adm2, 'Produtos'); await visivel(adm2, 'Salvas como EPI: Fixbem.');
+  await adm2.context().close(); ok('marcas de EPI: iguais em todos os aparelhos, avisa o que falta salvar');
   await ir(adm, 'Equipe'); await adm.locator('.pessoa', { hasText: 'Eva' }).getByRole('button', { name: 'Editar' }).click();
   await adm.locator('dialog').getByLabel('Setor').selectOption('atendimento'); await adm.locator('dialog').getByRole('button', { name: 'Salvar' }).click();
   await cartao(eva, '48260').waitFor(); assert.deepEqual(await eva.locator('nav [data-tela]').evaluateAll(b => b.map(x => x.dataset.tela)), ['fila', 'painel']); await eva.context().close(); ok('troca de setor vale na hora');

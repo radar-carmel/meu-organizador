@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=63b39576bf';
-import * as L from './logica.js?v=63b39576bf';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=bb5180819f';
+import * as L from './logica.js?v=bb5180819f';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -783,7 +783,8 @@ function dialogoProduto(p, novo) {
 function telaProdutos(main) {
   const situacao = h('p'), fora = h('section', { class: 'grupo' }), previa = h('div'), achados = h('div'), epi = h('div', { class: 'escolhas' });
   // Marcas de EPI: a falta vai para Compras EPI; as outras, para Compras geral.
-  let salvas = null; // marcas já gravadas como EPI
+  let salvas = null, gravando = false; // marcas já gravadas como EPI
+  const estadoEpi = h('p', { id: 'estadoepi', role: 'status' });
   const caixas = new Map();
   const salvarEpi = h('button', { class: 'forte', onclick: ev => executar(ev.target, async () => {
     const marcadas = [...caixas.values()].filter(x => x.el.checked).map(x => x.nome);
@@ -798,13 +799,25 @@ function telaProdutos(main) {
   function listarEpi() {
     if (!salvas) return;
     const nomes = new Map([...salvas, ...marcasAtuais(), ...E.faltas.map(f => f.marca).filter(Boolean)].map(m => [L.idMarca(m), m])), ids = new Set(salvas.map(L.idMarca));
-    for (const [id, nome] of nomes) if (!caixas.has(id)) caixas.set(id, { nome, el: h('input', { type: 'checkbox', checked: ids.has(id) }) });
+    for (const [id, nome] of nomes) if (!caixas.has(id)) {
+      const x = { nome, el: h('input', { type: 'checkbox', checked: ids.has(id), onchange: () => { x.mexeu = true; listarEpi(); } }) };
+      caixas.set(id, x);
+    }
+    // As caixas acompanham o que está gravado, menos as que a pessoa mudou e ainda não salvou.
+    for (const [id, x] of caixas) {
+      if (x.el.checked === ids.has(id)) x.mexeu = false;
+      else if (!x.mexeu) x.el.checked = ids.has(id);
+    }
+    const mudou = [...caixas.values()].some(x => x.mexeu);
+    estadoEpi.className = mudou ? 'falta-salvar' : '';
+    estadoEpi.textContent = mudou ? 'Há mudanças ainda não salvas. Clique em "Salvar marcas de EPI".'
+      : gravando ? 'Salvando…' : salvas.length ? `Salvas como EPI: ${[...salvas].sort((a, b) => a.localeCompare(b)).join(', ')}.` : 'Nenhuma marca salva como EPI.';
     if (epi.children.length !== caixas.size) epi.replaceChildren(...[...caixas.values()].sort((a, b) => a.nome.localeCompare(b.nome)).map(x => h('label', { class: 'marcar' }, x.el, x.nome)));
     salvarEpi.hidden = !caixas.size;
   }
   pararTela = onSnapshot(doc(db, 'config', 'epi'), { includeMetadataChanges: true }, s => {
     if (!s.exists() && s.metadata.fromCache) return;
-    salvas = marcasEpi(s); listarEpi();
+    salvas = marcasEpi(s); gravando = s.metadata.hasPendingWrites; listarEpi();
   }, e => avisar(traduzir(e), true));
   const busca = h('input', { id: 'buscaprod', type: 'search', placeholder: 'SKU, nome ou marca', autocomplete: 'off', oninput: () => listar() });
   const arquivo = h('input', { type: 'file', accept: '.csv,text/csv,.txt', onchange: async () => {
@@ -843,7 +856,7 @@ function telaProdutos(main) {
   }
   main.append(topo('Produtos', h('button', { class: 'forte', onclick: () => dialogoProduto({}, true) }, 'Novo produto')), fora,
     h('div', { class: 'painel estreito' }, situacao, campo('Procurar para editar ou remover', busca), achados), h('br'),
-    h('div', { class: 'painel estreito' }, h('h2', null, 'Marcas de EPI'), h('small', null, 'As faltas das marcas assinaladas vão para Compras EPI. As outras vão para Compras geral.'), epi, h('div', null, salvarEpi)), h('br'),
+    h('div', { class: 'painel estreito' }, h('h2', null, 'Marcas de EPI'), h('small', null, 'As faltas das marcas assinaladas vão para Compras EPI. As outras vão para Compras geral.'), epi, estadoEpi, h('div', null, salvarEpi)), h('br'),
     h('div', { class: 'painel estreito' }, h('h2', null, 'Importar planilha'),
       campo('Arquivo CSV com as colunas SKU, Nome e Marca', arquivo),
       h('small', null, 'No Excel: Arquivo > Salvar como > CSV UTF-8. Não inclua custo nem preço.')), h('br'), previa);
