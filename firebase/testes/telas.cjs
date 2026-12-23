@@ -115,7 +115,7 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await agir(ate, '48210', 'Cliente aguarda', 'Lâmpada'); await ir(sep, 'Chegadas');
   await agir(sep, '48210', 'Chegou e foi enviado'); await visivel(sep, 'Nenhum produto aguardando'); ok('separação vê marcas aguardadas e registra o envio');
   await cartao(ate, '48210').getByRole('button', { name: 'Cliente informado' }).waitFor(); await foto(ate, '14-avisar');
-  await cartao(ate, '48210').getByRole('button', { name: 'Detalhes' }).click(); await ate.locator('dialog').getByRole('button', { name: /avisar atendimento/ }).waitFor(); assert.equal(await ate.getByRole('button', { name: /mensagem ao cliente/ }).count(), 0); await ate.getByRole('button', { name: 'Fechar' }).click();
+  await cartao(ate, '48210').getByRole('button', { name: 'Detalhes' }).click(); await ate.locator('.historico li').nth(1).waitFor(); assert.equal(await ate.getByText(/whatsapp/i).count(), 0); await ate.getByRole('button', { name: 'Fechar' }).click();
   await agir(ate, '48210', 'Cliente informado'); await cartao(ate, '48210').waitFor({ state: 'detached' }); ok('atendimento é informado, avisa o cliente e finaliza');
 
   // Duas pessoas na mesma falta: a segunda é recusada.

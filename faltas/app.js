@@ -569,15 +569,6 @@ function dialogoLote(g) {
   });
 }
 
-const zap = (rotulo, texto) => h('button', { onclick: () => window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener') }, rotulo);
-function mensagens(f) {
-  const item = `${f.produto}${f.sku ? ` (SKU ${f.sku})` : ''}, ${f.quantidade} un.`;
-  return [
-    ETAPAS[f.etapa].aberta && zap(`WhatsApp: avisar ${SETORES[ETAPAS[f.etapa].setor].toLowerCase()}`,
-      `Falta de estoque\nNota: ${f.nota}\nProduto: ${item}\nEtapa: ${ETAPAS[f.etapa].nome}${f.previsao ? `\nPrevisão: ${L.dataBR(f.previsao)}` : ''}`)
-  ];
-}
-
 function dialogoDetalhe(f) {
   const lista = h('ul', { class: 'historico' }, h('li', null, 'Carregando histórico…'));
   const texto = h('input', { maxlength: 400, 'aria-label': 'Comentário', placeholder: 'Comentário (sem dados do cliente)' });
@@ -587,7 +578,7 @@ function dialogoDetalhe(f) {
       .filter(x => x[1] !== '').map(([a, b]) => [h('dt', null, a), h('dd', null, String(b))])),
     f.foraCatalogo && h('div', null, h('span', { class: 'selo' }, 'Produto fora do catálogo')),
     prazo(f.marca),
-    h('div', { class: 'linha' }, botoes(f).map(b => { b.addEventListener('click', () => d.close()); return b; }), mensagens(f)),
+    h('div', { class: 'linha' }, botoes(f).map(b => { b.addEventListener('click', () => d.close()); return b; })),
     h('h3', null, 'Histórico'), lista,
     f.aberta && h('form', { class: 'comentar', onsubmit: ev => {
       ev.preventDefault();
