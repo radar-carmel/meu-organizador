@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=bb5180819f';
-import * as L from './logica.js?v=bb5180819f';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=5e5f5a8fbe';
+import * as L from './logica.js?v=5e5f5a8fbe';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -24,6 +24,13 @@ function h(tag, props, ...filhos) {
   return el;
 }
 const campo = (rotulo, el) => h('label', null, rotulo, el);
+// Número da nota: o que não for número some ao digitar ou colar, sem tirar o cursor do lugar.
+const numeroNota = id => h('input', { id, inputmode: 'numeric', maxlength: 30, required: true, autocomplete: 'off', oninput: ev => {
+  const el = ev.target, limpo = el.value.replace(/\D/g, '');
+  if (limpo === el.value) return;
+  const pos = el.value.slice(0, el.selectionStart).replace(/\D/g, '').length;
+  el.value = limpo; el.setSelectionRange(pos, pos);
+} });
 
 function avisar(texto, ruim) {
   const area = document.getElementById('avisos');
@@ -457,7 +464,7 @@ async function copiar(texto) {
 
 // ---------- Consultar nota ----------
 function telaConsulta(main) {
-  const nota = h('input', { id: 'notabusca', type: 'search', inputmode: 'numeric', maxlength: 30, required: true, autocomplete: 'off' });
+  const nota = numeroNota('notabusca');
   const saida = h('div', { 'aria-live': 'polite' });
   const vazio = t => saida.replaceChildren(h('p', { class: 'vazio' }, t));
   let n = '', faltas = null, espera;
@@ -480,7 +487,7 @@ function telaConsulta(main) {
       faltas = s.docs.map(lerFalta).sort((a, b) => b.aberta - a.aberta || b.etapaDesde - a.etapaDesde);
       desenhar();
     }, e => vazio(traduzir(e)));
-  } }, campo('Número da nota', nota), h('button', { class: 'forte', type: 'submit' }, 'Buscar')), saida);
+  } }, campo('Número da nota (só números)', nota), h('button', { class: 'forte', type: 'submit' }, 'Buscar')), saida);
   nota.focus();
 }
 
@@ -520,7 +527,7 @@ function telaPainel(main) {
 // ---------- Nova falta ----------
 let seq = 0;
 function telaNova(main) {
-  const nota = h('input', { id: 'nota', inputmode: 'numeric', maxlength: 30, required: true, autocomplete: 'off' });
+  const nota = numeroNota('nota');
   const itens = h('div', { class: 'corpo' }), lista = [];
   itens.style.display = 'grid'; itens.style.gap = '12px';
 
@@ -596,7 +603,7 @@ function telaNova(main) {
       avisar(r.length === 1 ? 'Falta enviada para compras.' : `${r.length} faltas enviadas para compras.`);
       nota.value = ''; obs.value = ''; novoItem(); nota.focus();
     });
-  } }, campo('Número da nota', nota), itens, h('div', null, h('button', { type: 'button', onclick: novoItem }, 'Adicionar outro produto')),
+  } }, campo('Número da nota (só números)', nota), itens, h('div', null, h('button', { type: 'button', onclick: novoItem }, 'Adicionar outro produto')),
     campo('Observação (não escreva dados do cliente)', obs), botao));
   nota.focus();
 }

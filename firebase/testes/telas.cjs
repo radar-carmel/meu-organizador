@@ -209,6 +209,13 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await adm.locator('dialog').getByLabel('Setor').selectOption('atendimento'); await adm.locator('dialog').getByRole('button', { name: 'Salvar' }).click();
   await cartao(eva, '48260').waitFor(); assert.deepEqual(await eva.locator('nav [data-tela]').evaluateAll(b => b.map(x => x.dataset.tela)), ['fila', 'painel']); await eva.context().close(); ok('troca de setor vale na hora');
 
+  // Nota só aceita números, digitando, colando ou corrigindo no meio.
+  const campoNota = sep.getByLabel('Número da nota'); await ir(sep, 'Nova falta'); await campoNota.fill('');
+  await campoNota.pressSequentially('NF 48a2-7'); assert.equal(await campoNota.inputValue(), '4827');
+  await campoNota.press('ArrowLeft'); await campoNota.pressSequentially('x9'); assert.equal(await campoNota.inputValue(), '48297');
+  await sep.evaluate(() => navigator.clipboard.writeText('NF-e 000.048.210')); await campoNota.press('ControlOrMeta+a'); await campoNota.press('ControlOrMeta+v'); assert.equal(await campoNota.inputValue(), '000048210');
+  await campoNota.fill('TESTE'); assert.equal(await campoNota.inputValue(), ''); ok('nota só aceita números');
+
   // Vários de uma vez, com a mesma nota escrita de formas diferentes.
   await registrar('NF 000.048.270', [['00101', 1], ['00102', 2]]); await registrar('48271', [['00103', 3]]);
   await sep.getByLabel('Número da nota').fill('48.270'); await sep.getByLabel('Produto', { exact: true }).first().fill('00101'); await sep.locator('.sugestoes button').first().click(); await visivel(sep, 'Já existe uma falta aberta');
@@ -223,7 +230,7 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await com.locator('dialog').getByRole('button', { name: 'Aplicar' }).click(); await visivel(com, '3 itens atualizados'); await visivel(com, 'Nenhum produto aguardando'); await ir(com, 'Minha fila');
   await ir(sep, 'Minha fila'); await cartao(sep, '48270').nth(1).waitFor(); await cartao(sep, '48271').waitFor();
   const log2 = await pessoa(); await entrar(log2, 'lia', 'senha-lia');
-  for (const n of ['48270', 'NF 48.270', '000048270']) { await log2.getByLabel('Número da nota').fill(n); await log2.getByRole('button', { name: 'Buscar' }).click(); await visivel(log2, 'Nota 48270'); assert.equal(await log2.locator('main article').count(), 2); }
+  for (const n of ['48270', 'NF 48.270', '000048270']) { await log2.getByLabel('Número da nota').fill(n); await log2.getByRole('button', { name: 'Buscar' }).click(); assert.match(await log2.getByLabel('Número da nota').inputValue(), /^\d+$/); await visivel(log2, 'Nota 48270'); assert.equal(await log2.locator('main article').count(), 2); }
   await log2.context().close(); ok('vários de uma vez: previsão, data nova e chegada; nota encontrada de qualquer jeito');
   await ir(adm, 'Resumo'); await visivel(adm, 'Marcas que mais faltam'); await foto(adm, '11-resumo'); await largura(adm, 'resumo');
   const [baixa] = await Promise.all([adm.waitForEvent('download'), adm.getByRole('button', { name: 'Baixar cópia' }).click()]);
