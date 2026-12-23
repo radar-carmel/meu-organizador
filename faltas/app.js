@@ -114,7 +114,7 @@ function telaEntrar(mensagem) {
       erro.textContent = /invalid|not-found|wrong|missing/.test(c) ? 'Usuário ou senha incorretos.' : traduzir(e);
       botao.disabled = false;
     }
-  } }, h('h1', null, 'Faltas de estoque'), campo('Usuário', usuario), campo('Senha', senha), erro, botao,
+  } }, h('h1', null, 'Carmel sem estoque'), campo('Usuário', usuario), campo('Senha', senha), erro, botao,
     h('small', null, 'Esqueceu a senha? Peça uma nova a quem administra o painel.')));
 }
 
@@ -180,7 +180,7 @@ const exigeAcao = f => f.etapa !== 'chegada' || !f.previsao || f.previsao <= L.d
 
 function contar() {
   const n = minhaFila().filter(exigeAcao).length;
-  document.title = (n ? `(${n}) ` : '') + 'Faltas de estoque';
+  document.title = (n ? `(${n}) ` : '') + 'Carmel sem estoque';
   const el = document.getElementById('contador');
   if (el) { el.textContent = n; el.hidden = !n; }
 }
@@ -305,7 +305,7 @@ function montar() {
     E.som = !E.som; som.textContent = E.som ? 'Som ligado' : 'Som desligado'; som.setAttribute('aria-pressed', E.som);
   } }, 'Som ligado');
   $app.replaceChildren(
-    h('header', null, h('span', { class: 'logo' }, 'Faltas de estoque'),
+    h('header', null, h('span', { class: 'logo' }, 'Carmel sem estoque'),
       h('nav', { 'aria-label': 'Telas' }, telas.map(t => h('button', { 'data-tela': t, onclick: () => ir(t) }, TELAS[t][0],
         t === 'fila' && h('span', { id: 'contador', class: 'num', hidden: true })))),
       h('div', { class: 'quem' }, h('span', null, p.nome), som, h('button', { class: 'link', onclick: sair }, 'Sair'))),
