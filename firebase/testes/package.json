@@ -2,6 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "versao": "node versao.js",
     "logica": "node --test logica.test.js",
     "regras": "firebase emulators:exec --config ../firebase.json --project demo-faltas \"node --test regras.test.js\"",
     "telas": "firebase emulators:exec --config ../firebase.json --project demo-faltas \"node telas.cjs\""

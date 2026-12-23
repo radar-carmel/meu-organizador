@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js';
-import * as L from './logica.js';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=63b39576bf';
+import * as L from './logica.js?v=63b39576bf';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -142,10 +142,11 @@ function carregarPerfil(u) {
       signOut(auth).then(() => telaEntrar('Este acesso não está ativo. Fale com quem administra o painel.'));
       return;
     }
-    const primeira = !E.perfil;
+    const antes = E.perfil, primeira = !antes;
     E.perfil = { uid: u.uid, ...s.data() };
+    if (antes && (antes.setor !== E.perfil.setor || antes.admin !== E.perfil.admin)) return location.reload(); // telas do novo setor
     if (primeira) { montar(); assinar(); }
-  }, e => telaEntrar(traduzir(e)))];
+  }, e => signOut(auth).then(() => telaEntrar(traduzir(e))))];
 }
 
 // ---------- Dados ao vivo ----------
@@ -159,11 +160,17 @@ function lerFalta(s) {
 function assinar() {
   E.carregou = false; E.produtosProntos = false;
   if (soConsulta()) return; // a logística busca uma nota por vez
-  paradas.push(onSnapshot(query(collection(db, 'faltas'), where('aberta', '==', true)), s => {
+  let espera;
+  paradas.push(() => clearTimeout(espera));
+  paradas.push(onSnapshot(query(collection(db, 'faltas'), where('aberta', '==', true)), { includeMetadataChanges: true }, s => {
+    // O aparelho pode ter internet e mesmo assim não alcançar o servidor.
+    clearTimeout(espera);
+    if (s.metadata.fromCache) espera = setTimeout(() => { E.semServidor = true; rede(); }, 8000);
+    else { E.semServidor = false; rede(); }
     E.faltas = s.docs.map(lerFalta).filter(visivel).sort((a, b) => a.etapaDesde - b.etapaDesde);
     E.carregou = true;
     contar(); desenhar();
-  }, e => avisar(traduzir(e), true)));
+  }, e => { E.semServidor = true; rede(); avisar(traduzir(e), true); }));
   paradas.push(onSnapshot(doc(db, 'config', 'catalogo'), async s => {
     if (s.exists()) await carregarCatalogo(s.data());
     else if (s.metadata.fromCache) return; // ainda não perguntou ao servidor
@@ -301,11 +308,29 @@ function montar() {
       h('nav', { 'aria-label': 'Telas' }, telas.map(t => h('button', { 'data-tela': t, onclick: () => ir(t) }, TELAS[t][0],
         t === 'fila' && h('span', { id: 'contador', class: 'num', hidden: true })))),
       h('div', { class: 'quem' }, h('span', null, p.nome), h('button', { class: 'link', onclick: sair }, 'Sair'))),
-    h('div', { id: 'semrede', hidden: navigator.onLine }, 'Sem conexão. Você vê os últimos dados, mas não pode registrar nada agora.'),
+    h('div', { id: 'semrede', hidden: true }, 'Sem conexão. Você vê os últimos dados, mas não pode registrar nada agora.'),
+    h('div', { id: 'novaversao', hidden: true }, 'O painel foi atualizado.', h('button', { onclick: () => location.reload() }, 'Carregar a versão nova')),
     h('main', null));
-  ir(telas[0]);
+  rede(); ir(telas[0]);
 }
-const rede = () => { const e = document.getElementById('semrede'); if (e) e.hidden = navigator.onLine; };
+function rede() {
+  const sem = document.getElementById('semrede'), nova = document.getElementById('novaversao');
+  if (sem) sem.hidden = navigator.onLine && !E.semServidor;
+  if (nova) nova.hidden = !E.versaoNova;
+}
+// Uma página aberta há dias continua na versão antiga; oferece a troca sem interromper ninguém.
+const VERSAO = new URL(import.meta.url).searchParams.get('v');
+let conferida = Date.now();
+async function conferirVersao() {
+  if (Date.now() - conferida < 5 * 60000) return;
+  conferida = Date.now();
+  try {
+    const v = (await (await fetch('index.html', { cache: 'no-cache' })).text()).match(/app\.js\?v=(\w+)/)?.[1];
+    if (v && v !== VERSAO) { E.versaoNova = true; rede(); }
+  } catch { /* sem conexão: confere depois */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) conferirVersao(); });
+setInterval(conferirVersao, 30 * 60000);
 addEventListener('online', rede); addEventListener('offline', rede);
 setInterval(() => { if (E.perfil) { contar(); desenhar(); } }, 60000);
 
@@ -328,11 +353,18 @@ const etiquetaTempo = f => {
 };
 const mesmaNota = f => E.faltas.filter(x => x.nota === f.nota && x.id !== f.id).length;
 
+const descricao = f => h('div', null, h('div', { class: 'produto' }, f.produto),
+  h('small', null, [f.sku && `SKU ${f.sku}`, f.marca, f.epi && !ehCompras() && 'EPI', `${f.quantidade} un.`].filter(Boolean).join(' · ')));
+// Cartão só de leitura: consulta e encerradas.
+const cartaoFixo = (f, titulo, etiqueta, texto) => h('article', { class: 'cartao' },
+  h('div', { class: 'cab' }, h('span', { class: 'nota' }, titulo), h('span', { class: 'tempo' }, etiqueta)),
+  h('div', { class: 'meio' }, descricao(f), h('div', null, texto)),
+  h('div', { class: 'fim' }, h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')));
+
 function resumoCartao(f, situacao) {
-  const outras = mesmaNota(f), epi = f.epi && !ehCompras() && 'EPI';
+  const outras = mesmaNota(f);
   return [h('div', { class: 'cab' }, h('span', { class: 'nota' }, `Nota ${f.nota}`), etiquetaTempo(f)), h('div', { class: 'meio' },
-    h('div', null, h('div', { class: 'produto' }, f.produto),
-      h('small', null, [f.sku && `SKU ${f.sku}`, f.marca, epi, `${f.quantidade} un.`].filter(Boolean).join(' · '))),
+    descricao(f),
     (f.etapa === 'cliente') && f.chegouEm && h('div', { class: 'escolhido' }, 'O produto já chegou. Confirme com o cliente e solicite o envio.'),
     (f.etapa === 'cliente') && !f.chegouEm && h('div', null, 'Previsão: ', h('strong', null, L.dataBR(f.previsao))),
     (f.etapa === 'avisar') && h('div', { class: 'escolhido' }, 'Pedido enviado. Falta informar o cliente.'),
@@ -348,6 +380,19 @@ const botaoTroca = f => (E.perfil.admin || ehCompras()) && h('button', { onclick
 const cartao = (f, situacao) => h('article', { class: 'cartao' }, resumoCartao(f, situacao),
   h('div', { class: 'fim' }, botoes(f), f.etapa === 'previsao' && botaoTroca(f), h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')));
 
+// Lista de marcas para filtrar; devolve a escolhida, ou '' se ela não tem mais itens.
+function seletorMarca(id) {
+  const el = h('select', { id, 'aria-label': 'Marca', onchange: () => desenhar() });
+  return { el, escolhida(grupos) {
+    const atual = grupos.some(g => g.id === el.value) ? el.value : '';
+    if (document.activeElement !== el || !el.options.length || el.value !== atual) {
+      el.replaceChildren(h('option', { value: '' }, 'Todas as marcas'), ...grupos.map(g => h('option', { value: g.id }, `${g.nome} (${g.faltas.length})`)));
+      el.value = atual;
+    }
+    return atual;
+  } };
+}
+
 // ---------- Minha fila ----------
 function telaFila(main) {
   const compras = ehCompras() || E.perfil.admin;
@@ -355,10 +400,12 @@ function telaFila(main) {
   const filtro = E.perfil.admin && h('select', { 'aria-label': 'Setor', onchange: ev => { E.setorFila = ev.target.value; contar(); desenhar(); } },
     h('option', { value: '' }, 'Todos os setores'), ['separacao', 'compras', 'compras_epi', 'atendimento'].map(s => h('option', { value: s, selected: s === E.setorFila }, SETORES[s])));
   const agrupar = compras && h('label', { class: 'marcar' }, h('input', { type: 'checkbox', checked: E.agrupar, onchange: ev => { E.agrupar = ev.target.checked; desenhar(); } }), 'Agrupar por marca');
-  main.append(topo('Minha fila', filtro, agrupar), lista);
+  const marca = compras && seletorMarca('marcafila');
+  main.append(topo('Minha fila', filtro, marca && marca.el, agrupar), lista);
   desenhar = () => {
     if (!E.carregou) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Carregando…'));
-    const fila = minhaFila();
+    const toda = minhaFila(), id = marca && marca.escolhida(L.porMarca(toda));
+    const fila = id ? toda.filter(f => L.idMarca(f.marca) === id) : toda;
     if (!fila.length) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Nada pendente para o seu setor.'));
     const verificar = compras && E.agrupar ? fila.filter(f => f.etapa === 'previsao') : [];
     const outras = fila.filter(f => !verificar.includes(f));
@@ -367,7 +414,7 @@ function telaFila(main) {
         h('div', { class: 'topo' }, h('div', null, h('h2', null, `${g.nome} (${g.faltas.length})`), prazo(g.nome)),
           h('div', { class: 'linha' },
             h('button', { onclick: () => copiar(L.listaDaMarca(g.nome, g.faltas)) }, 'Copiar lista'),
-            g.faltas.length > 1 && h('button', { onclick: () => dialogoLote(g) }, 'Mesma previsão para vários'))),
+            g.faltas.length > 1 && h('button', { onclick: () => dialogoLote(g, g.faltas, 'previsao_informada') }, 'Mesma previsão para vários'))),
         h('div', { class: 'lista' }, g.faltas.map(cartao)))),
       ...(outras.length ? [h('section', { class: 'grupo' }, verificar.length ? h('div', { class: 'topo' }, h('h2', null, 'Outras pendências')) : null, h('div', { class: 'lista' }, outras.map(cartao)))] : []));
   };
@@ -380,23 +427,27 @@ function telaChegadas(main) {
   const etapas = ehCompras() ? ['chegada'] : ['previsao', 'cliente', 'chegada'];
   const situacao = { previsao: 'Compras ainda não informou a previsão', cliente: 'Atendimento está consultando o cliente', chegada: 'O cliente está aguardando' };
   const lista = h('div');
-  const filtro = h('select', { id: 'marcachegada', 'aria-label': 'Marca', onchange: () => desenhar() });
-  main.append(topo('Aguardando chegada', filtro), lista);
+  const marca = seletorMarca('marcachegada');
+  main.append(topo('Aguardando chegada', marca.el), lista);
   desenhar = () => {
     if (!E.carregou) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Carregando…'));
-    const grupos = L.chegadasPorMarca(E.faltas.filter(f => etapas.includes(f.etapa) && !f.chegouEm)), atual = filtro.value;
-    if (document.activeElement !== filtro || !filtro.options.length) {
-      filtro.replaceChildren(h('option', { value: '' }, 'Todas as marcas'), ...grupos.map(g => h('option', { value: g.id }, `${g.nome} (${g.faltas.length})`)));
-      filtro.value = grupos.some(g => g.id === atual) ? atual : '';
-    }
-    const vis = grupos.filter(g => !filtro.value || g.id === filtro.value);
+    const grupos = L.chegadasPorMarca(E.faltas.filter(f => etapas.includes(f.etapa) && !f.chegouEm)), id = marca.escolhida(grupos);
+    const vis = grupos.filter(g => !id || g.id === id);
     if (!vis.length) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Nenhum produto aguardando chegada.'));
     lista.replaceChildren(...vis.map(g => h('section', { class: 'grupo' },
       h('div', { class: 'topo' }, h('div', null, h('h2', null, g.nome),
-        h('p', { class: 'suave' }, `${g.faltas.length} ${g.faltas.length === 1 ? 'pedido' : 'pedidos'} · ${g.unidades} un. · ${g.proxima ? `próxima previsão ${L.dataBR(g.proxima)}` : 'sem previsão'}`))),
+        h('p', { class: 'suave' }, `${g.faltas.length} ${g.faltas.length === 1 ? 'pedido' : 'pedidos'} · ${g.unidades} un. · ${g.proxima ? `próxima previsão ${L.dataBR(g.proxima)}` : 'sem previsão'}`)), variasChegadas(g)),
       h('div', { class: 'lista' }, g.faltas.map(f => cartao(f, situacao[f.etapa]))))));
   };
   desenhar();
+}
+
+// Compras resolve de uma vez os itens da marca que o cliente está aguardando.
+function variasChegadas(g) {
+  const juntas = g.faltas.filter(f => f.etapa === 'chegada');
+  return (E.perfil.admin || ehCompras()) && juntas.length > 1 && h('div', { class: 'linha' },
+    h('button', { onclick: () => dialogoLote(g, juntas, 'chegou') }, 'Chegaram vários'),
+    h('button', { onclick: () => dialogoLote(g, juntas, 'previsao_alterada') }, 'Data mudou para vários'));
 }
 
 async function copiar(texto) {
@@ -409,25 +460,23 @@ function telaConsulta(main) {
   const nota = h('input', { id: 'notabusca', type: 'search', inputmode: 'numeric', maxlength: 30, required: true, autocomplete: 'off' });
   const saida = h('div', { 'aria-live': 'polite' });
   const vazio = t => saida.replaceChildren(h('p', { class: 'vazio' }, t));
-  let n = '', faltas = null;
+  let n = '', faltas = null, espera;
   desenhar = () => {
     if (!faltas) return;
     if (!faltas.length) return vazio(`Nenhuma falta registrada para a nota ${n}. Confira se o número está certo.`);
     saida.replaceChildren(h('section', { class: 'grupo' },
       h('div', { class: 'topo' }, h('div', null, h('h2', null, `Nota ${n}`), h('p', { class: 'suave' }, `${faltas.length} ${faltas.length === 1 ? 'produto registrado' : 'produtos registrados'} como falta`))),
-      h('div', { class: 'lista' }, faltas.map(f => h('article', { class: 'cartao' },
-        h('div', { class: 'cab' }, h('span', { class: 'nota' }, ETAPAS[f.etapa].nome), h('span', { class: 'tempo' }, L.haQuanto(f.etapaDesde, new Date()))),
-        h('div', { class: 'meio' }, h('div', null, h('div', { class: 'produto' }, f.produto),
-          h('small', null, [f.sku && `SKU ${f.sku}`, f.marca, `${f.quantidade} un.`].filter(Boolean).join(' · '))), h('div', null, L.situacao(f))),
-        h('div', { class: 'fim' }, h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')))))));
+      h('div', { class: 'lista' }, faltas.map(f => cartaoFixo(f, ETAPAS[f.etapa].nome, L.haQuanto(f.etapaDesde, new Date()), L.situacao(f))))));
   };
   main.append(topo('Consultar nota'), h('form', { class: 'consulta', onsubmit: ev => {
     ev.preventDefault();
-    n = nota.value.trim(); if (!n) return;
-    pararTela(); faltas = null; vazio('Buscando…');
+    const digitada = nota.value.trim(); if (!digitada) return;
+    n = L.limparNota(digitada);
+    pararTela(); clearTimeout(espera); faltas = null; vazio('Buscando…');
     // Fica ao vivo: se a situação mudar com a nota na tela, ela se atualiza.
-    pararTela = onSnapshot(query(collection(db, 'faltas'), where('nota', '==', n)), { includeMetadataChanges: true }, s => {
-      if (s.empty && s.metadata.fromCache) { if (!navigator.onLine) vazio('Sem conexão. Não foi possível buscar; tente de novo.'); return; }
+    pararTela = onSnapshot(query(collection(db, 'faltas'), where('nota', 'in', [...new Set([n, digitada])])), { includeMetadataChanges: true }, s => {
+      clearTimeout(espera);
+      if (s.empty && s.metadata.fromCache) { espera = setTimeout(() => vazio('Sem conexão. Não foi possível buscar; tente de novo.'), navigator.onLine ? 6000 : 0); return; }
       faltas = s.docs.map(lerFalta).sort((a, b) => b.aberta - a.aberta || b.etapaDesde - a.etapaDesde);
       desenhar();
     }, e => vazio(traduzir(e)));
@@ -444,10 +493,7 @@ function telaPainel(main) {
   const mais = h('button', { onclick: ev => executar(ev.target, async () => {
     const s = await getDocs(query(collection(db, 'faltas'), orderBy('fechadaEm', 'desc'), ...(ultimo ? [startAfter(ultimo)] : []), limit(30)));
     ultimo = s.docs.at(-1) || ultimo;
-    antigas.append(...s.docs.map(lerFalta).filter(visivel).map(f => h('article', { class: 'cartao' },
-      h('div', { class: 'cab' }, h('span', { class: 'nota' }, `Nota ${f.nota}`), h('span', { class: 'tempo' }, ETAPAS[f.etapa].nome)),
-      h('div', { class: 'produto' }, f.produto), h('small', null, [f.marca, `${f.quantidade} un.`, f.fechadaEm.toLocaleDateString('pt-BR')].filter(Boolean).join(' · ')),
-      h('div', { class: 'fim' }, h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')))));
+    antigas.append(...s.docs.map(lerFalta).filter(visivel).map(f => cartaoFixo(f, `Nota ${f.nota}`, ETAPAS[f.etapa].nome, `Encerrada em ${f.fechadaEm.toLocaleDateString('pt-BR')}`)));
     if (s.size < 30) mais.hidden = true;
     if (!antigas.children.length) avisar(mais.hidden ? 'Ainda não há faltas encerradas.' : 'Nenhuma entre as mais recentes. Clique de novo para ver as anteriores.');
   }) }, 'Ver encerradas');
@@ -487,7 +533,7 @@ function telaNova(main) {
     const manual = h('div', { class: 'manual', hidden: true }, campo('SKU, se souber', sku), campo('Produto', nome), campo('Marca', marca), opcoes);
     const repetida = h('p', { class: 'atencao', hidden: true });
     const conferir = () => {
-      const s = it.produto?.sku, igual = s && nota.value.trim() && E.faltas.some(f => f.sku === s && f.nota === nota.value.trim());
+      const s = it.produto?.sku, igual = s && L.limparNota(nota.value) && E.faltas.some(f => f.sku === s && L.limparNota(f.nota) === L.limparNota(nota.value));
       repetida.hidden = !igual; repetida.textContent = igual ? 'Já existe uma falta aberta deste produto nesta nota.' : '';
     };
     const escolher = p => {
@@ -540,7 +586,7 @@ function telaNova(main) {
   main.append(topo('Nova falta'), h('form', { class: 'painel estreito', onsubmit: ev => {
     ev.preventDefault();
     executar(botao, async () => {
-      const n = nota.value.trim();
+      const n = L.limparNota(nota.value);
       if (!n) throw new Aviso('Digite o número da nota.');
       const prontos = lista.map(it => [it, { ...it.ler(), observacao: obs.value.trim() }]);
       const r = await Promise.allSettled(prontos.map(([, d]) => criarFalta(n, d)));
@@ -595,18 +641,29 @@ function dialogoTroca(f) {
   ], 'Confirmar', async () => { await mudar(f, 'compras_trocada', { detalhe: obs.value.trim() }); avisar(`Enviada para ${para}.`); });
 }
 
-function dialogoLote(g) {
-  const prev = camposPrevisao();
-  const marcados = g.faltas.map(f => [f, h('input', { type: 'checkbox', checked: true })]);
-  formulario(`Previsão para ${g.nome}`, [prazo(g.nome),
-    h('div', { class: 'escolhas' }, marcados.map(([f, c]) => h('label', { class: 'marcar' }, c, `Nota ${f.nota} · ${f.produto} · ${f.quantidade} un.`))), prev.el
+const LOTES = { previsao_informada: 'Previsão para', previsao_alterada: 'Nova data para', chegou: 'Chegaram:' };
+function dialogoLote(g, faltas, acao) {
+  const chegada = acao === 'chegou', prev = !chegada && camposPrevisao(), andamento = h('small', { role: 'status' });
+  // A primeira previsão costuma valer para todas; nas outras ações, cada item é escolhido.
+  const inicio = acao === 'previsao_informada';
+  const marcados = faltas.map(f => [f, h('input', { type: 'checkbox', checked: inicio })]);
+  const todos = h('input', { type: 'checkbox', checked: inicio, onchange: () => marcados.forEach(([, c]) => { c.checked = todos.checked; }) });
+  formulario(`${LOTES[acao]} ${g.nome}`, [prazo(g.nome),
+    h('label', { class: 'marcar' }, todos, 'Marcar todos'),
+    h('div', { class: 'escolhas' }, marcados.map(([f, c]) => h('label', { class: 'marcar' }, c, [`Nota ${f.nota}`, f.produto, `${f.quantidade} un.`, !inicio && L.dataBR(f.previsao)].filter(Boolean).join(' · ')))),
+    prev && prev.el, chegada && h('small', null, 'Vai para: Separação, em "Separar e enviar".'), andamento
   ], 'Aplicar aos marcados', async () => {
     const alvo = marcados.filter(([, c]) => c.checked).map(([f]) => f);
     if (!alvo.length) throw new Aviso('Marque pelo menos um item.');
-    const r = await Promise.allSettled(alvo.map(f => mudar(f, 'previsao_informada', { previsao: prev.ler() })));
-    const falhas = r.filter(x => x.status === 'rejected');
-    if (falhas.length === r.length) throw falhas[0].reason;
-    avisar(falhas.length ? `${r.length - falhas.length} de ${r.length} atualizados. Os outros continuam na fila.` : `${r.length} itens atualizados.`, falhas.length > 0);
+    const previsao = prev ? prev.ler() : null, falhas = [];
+    // Um por vez: as chegadas somam no mesmo registro da marca e, juntas, se atropelariam.
+    for (const [i, f] of alvo.entries()) {
+      andamento.textContent = `Registrando ${i + 1} de ${alvo.length}…`;
+      try { await mudar(f, acao, { previsao }); } catch (e) { falhas.push(e); }
+    }
+    andamento.textContent = '';
+    if (falhas.length === alvo.length) throw falhas[0];
+    avisar(falhas.length ? `${alvo.length - falhas.length} de ${alvo.length} atualizados. Os outros continuam na lista.` : `${alvo.length} ${alvo.length === 1 ? 'item atualizado' : 'itens atualizados'}.`, falhas.length > 0);
   });
 }
 
@@ -639,11 +696,12 @@ function dialogoDetalhe(f) {
 const MAXIMO = 3000; // cada registro lido conta no limite gratuito do dia
 function telaResumo(main) {
   const dias = h('select', { 'aria-label': 'Período', onchange: () => buscar() }, [['30', 'Últimos 30 dias'], ['7', 'Últimos 7 dias'], ['90', 'Últimos 90 dias'], ['365', 'Último ano']].map(([v, t]) => h('option', { value: v }, t)));
-  const corpo = h('div'); let faltas = [];
-  const baixar = h('button', { onclick: () => {
+  const corpo = h('div'); let faltas = [], pedido = 0;
+  const baixar = h('button', { disabled: true, onclick: () => {
+    const antigas = E.faltas.filter(a => !faltas.some(f => f.id === a.id)); // abertas antes do período também entram na cópia
     const dt = d => d ? d.toLocaleString('pt-BR') : '';
     const csv = L.paraCSV([['Nota', 'SKU', 'Produto', 'Marca', 'Quantidade', 'Etapa', 'Registrada em', 'Registrada por', 'Compras respondeu em', 'Primeira previsão', 'Previsão atual', 'Chegou em', 'Encerrada em', 'Observação', 'Setor de compras'],
-      ...faltas.map(f => [f.nota, f.sku, f.produto, f.marca, f.quantidade, ETAPAS[f.etapa].nome, dt(f.criadoEm), f.criadoNome, dt(f.respondidaEm), f.primeiraPrevisao ? L.dataBR(f.primeiraPrevisao) : '', f.previsao ? L.dataBR(f.previsao) : '', dt(f.chegouEm), dt(f.fechadaEm), f.observacao, SETORES[L.setorCompras(f)]])]);
+      ...[...faltas, ...antigas].map(f => [f.nota, f.sku, f.produto, f.marca, f.quantidade, ETAPAS[f.etapa].nome, dt(f.criadoEm), f.criadoNome, dt(f.respondidaEm), f.primeiraPrevisao ? L.dataBR(f.primeiraPrevisao) : '', f.previsao ? L.dataBR(f.previsao) : '', dt(f.chegouEm), dt(f.fechadaEm), f.observacao, SETORES[L.setorCompras(f)]])]);
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     h('a', { href: url, download: `faltas-${L.dataLocal(new Date())}.csv` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -651,15 +709,19 @@ function telaResumo(main) {
   main.append(topo('Resumo', dias, baixar), corpo);
 
   async function buscar() {
+    const meu = ++pedido;
+    baixar.disabled = true;
     corpo.replaceChildren(h('p', { class: 'vazio' }, 'Carregando…'));
     const de = new Date(); de.setDate(de.getDate() - Number(dias.value));
     try {
-      faltas = (await getDocs(query(collection(db, 'faltas'), where('criadoEm', '>=', de), orderBy('criadoEm', 'desc'), limit(MAXIMO)))).docs.map(lerFalta);
+      const r = (await getDocs(query(collection(db, 'faltas'), where('criadoEm', '>=', de), orderBy('criadoEm', 'desc'), limit(MAXIMO)))).docs.map(lerFalta);
+      if (meu !== pedido) return; // já escolheram outro período
+      faltas = r; baixar.disabled = false;
       mostrar();
-    } catch (e) { corpo.replaceChildren(h('p', { class: 'erro' }, traduzir(e))); }
+    } catch (e) { if (meu === pedido) corpo.replaceChildren(h('p', { class: 'erro' }, traduzir(e))); }
   }
   const numero = (v, t) => h('div', null, h('strong', null, v), h('span', null, t));
-  const barras = (titulo, linhas, valor, dica) => {
+  const barras = (titulo, linhas, valor) => {
     const max = Math.max(1, ...linhas.map(l => l[1]));
     return h('section', { class: 'painel' }, h('h2', null, titulo), !linhas.length && h('p', { class: 'suave' }, 'Sem registros no período.'),
       linhas.map(([n, v, extra]) => { const i = h('i'); i.style.width = `${100 * v / max}%`;

@@ -32,6 +32,8 @@ Tudo no plano gratuito (Spark) do Firebase, que não pede cartão. **Não ative 
 ### 4. Publicar
 O GitHub Pages publica a branch configurada em Settings > Pages. O painel fica no endereço do site, terminando em `/faltas/`.
 
+A cada mudança em `faltas/`, rode `npm run versao` em `firebase/testes` antes de publicar. Isso evita que o navegador misture arquivos velhos e novos, e faz as páginas abertas oferecerem a versão nova.
+
 ### 5. Começar a usar
 1. Entre com o e-mail de administração.
 2. **Produtos**: cadastre um a um em "Novo produto" ou importe um CSV com SKU, Nome e Marca (sem custo nem preço). Cada importação soma à lista; nada é apagado. O que a separação digitar à mão aparece ali para você cadastrar com um toque.

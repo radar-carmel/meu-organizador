@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../../faltas/logica.js';
+import { esperada, usadas } from './versao.js';
 
 const exp = { inicio: '08:00', fim: '17:30', dias: [1, 2, 3, 4, 5] }, lim = { amarelo: 2, vermelho: 4 };
 
@@ -66,6 +67,14 @@ test('setor de compras depende de ser EPI', () => {
   assert.equal(L.setorDe({ etapa: 'chegada', epi: true }), 'compras_epi');
   assert.equal(L.setorDe({ etapa: 'cliente', epi: true }), 'atendimento');
   assert.equal(L.setorDe({ etapa: 'cliente', epi: true }, 'chegada'), 'compras_epi');
+});
+test('número da nota é o mesmo escrito de várias formas', () => {
+  for (const n of ['48210', ' 48210 ', 'NF 48210', 'nf-e 000.048.210', 'NFe48210', 'NF: 48.210', 'Nota 48210', 'nº 48210', '000048210']) assert.equal(L.limparNota(n), '48210', n);
+  for (const n of ['TESTE 1', '48210-1', 'A48210']) assert.equal(L.limparNota(n), n);
+  assert.equal(L.limparNota('NF'), 'NF'); assert.equal(L.limparNota('  '), ''); assert.equal(L.limparNota('000'), '0');
+});
+test('arquivos da página com a mesma versão (senão: npm run versao)', () => {
+  assert.deepEqual(usadas(), Array(4).fill(esperada()));
 });
 test('ações mudam quando o produto já chegou', () => {
   const ids = f => L.acoesDa(f).map(a => a[0]);

@@ -80,6 +80,20 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await visivel(cedo, 'Carregando a lista de produtos'); assert.equal(await cedo.getByText('Não encontrei').count(), 0);
   await cedo.locator('.sugestoes').getByText('Lâmpada LED 9W branca fria').waitFor(); await cedo.context().close(); ok('busca espera a lista de produtos carregar');
 
+  // Em paralelo, porque precisam esperar: servidor fora do alcance com o Wi-Fi ligado, e página aberta numa versão antiga.
+  const semServidor = (async () => {
+    const p = await pessoa(); await entrar(p, 'rafael', 'senha-rafael'); await visivel(p, 'Minha fila'); await p.waitForTimeout(3000); assert.equal(await p.locator('#semrede').isVisible(), false);
+    await p.context().route(/127\.0\.0\.1:8080/, r => r.abort()); await p.reload(); await p.locator('#semrede').waitFor({ timeout: 40000 });
+    await p.context().unroute(/127\.0\.0\.1:8080/); await p.locator('#semrede').waitFor({ state: 'hidden', timeout: 70000 }); await p.context().close(); ok('servidor fora do alcance: avisa e volta sozinho');
+  })();
+  const versaoNova = (async () => {
+    const p = await pessoa(); await entrar(p, 'rafael', 'senha-rafael'); await visivel(p, 'Minha fila');
+    const conferir = () => p.evaluate(() => { const n = Date.now; let extra = window.avanco = (window.avanco || 0) + 6 * 60000; window.agoraReal ||= n; Date.now = () => window.agoraReal() + extra; document.dispatchEvent(new Event('visibilitychange')); });
+    await conferir(); await p.waitForTimeout(1000); assert.equal(await p.locator('#novaversao').isVisible(), false);
+    await p.route('**/index.html', r => r.fulfill({ body: '<script src="app.js?v=outra1">' })); await conferir(); await p.locator('#novaversao').waitFor(); await foto(p, '24-versao-nova'); await p.context().close(); ok('página antiga oferece a versão nova');
+  })();
+  for (const x of [semServidor, versaoNova]) x.catch(() => {}); // o erro aparece no await
+
   async function registrar(nota, itens, fotografar) {
     await ir(sep, 'Nova falta'); await sep.getByLabel('Número da nota').fill(nota);
     for (let i = 0; i < itens.length; i++) {
@@ -101,6 +115,8 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await registrar('48250', [['90001', 1]]);
   await com.locator('main article.cartao').nth(6).waitFor(); assert.equal(await com.locator('#contador').textContent(), '7'); assert.equal(await com.getByText(/Som|Chegou uma falta/).count(), 0);
   await foto(com, '01-fila-compras');
+  await com.getByLabel('Marca', { exact: true }).selectOption({ label: 'Vortex (2)' }); assert.equal(await com.locator('main article.cartao').count(), 2); assert.equal(await com.locator('#contador').textContent(), '7'); await foto(com, '20-filtro-marca');
+  await com.getByLabel('Marca', { exact: true }).selectOption(''); await com.locator('main article.cartao').nth(6).waitFor(); ok('fila de compras filtra por marca');
   await sep.getByLabel('Número da nota').fill('48222'); await sep.getByLabel('Produto', { exact: true }).first().fill('00101'); await sep.locator('.sugestoes button').first().click(); await visivel(sep, 'Já existe uma falta aberta'); ok('avisa falta repetida');
 
   await com.getByRole('button', { name: 'Copiar lista' }).first().click();
@@ -148,7 +164,7 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await cartao(com, '48231').getByRole('button', { name: 'Detalhes' }).click(); await com.locator('dialog').getByText(xss).waitFor(); await com.getByRole('button', { name: 'Fechar' }).click();
   await ir(adm, 'Painel geral'); await adm.locator('.coluna').getByText('Fixbem').waitFor(); await foto(adm, '06-painel-geral'); await largura(adm, 'painel');
   await adm.locator('.coluna .cartao', { hasText: 'Nota 48222' }).first().click(); await adm.locator('.historico li').nth(1).waitFor(); await foto(adm, '07-detalhe'); await adm.getByRole('button', { name: 'Fechar' }).click();
-  await adm.getByRole('button', { name: 'Ver encerradas' }).click(); await visivel(adm, 'Finalizado');
+  await adm.getByRole('button', { name: 'Ver encerradas' }).click(); await visivel(adm, 'Finalizado'); await visivel(adm, 'Encerrada em'); await adm.locator('main article.cartao').first().scrollIntoViewIfNeeded(); await foto(adm, '21-encerradas');
   await adm.getByLabel('Buscar').fill('48231'); assert.equal(await adm.locator('.coluna .cartao').count(), 1); await adm.getByLabel('Buscar').fill('');
   await ir(ate, 'Painel geral'); await ate.locator('.abas button').first().waitFor(); await largura(ate, 'painel no celular'); await foto(ate, '10-painel-celular');
   await ir(adm, 'Produtos'); await visivel(adm, 'Digitados à mão'); await foto(adm, '12-cadastrar');
@@ -177,7 +193,27 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   assert.equal(await cartao(com, '48260').count(), 0); await ir(com, 'Painel geral'); assert.equal(await com.locator('main').getByText(/Nota 482[46]0/).count(), 0); await ir(com, 'Minha fila');
   await agir(eva, '48260', 'Enviar para Compras geral'); await cartao(com, '48260').waitFor(); await cartao(eva, '48260').waitFor({ state: 'detached' });
   await agir(com, '48260', 'Enviar para Compras EPI'); await cartao(eva, '48260').waitFor(); await cartao(com, '48260').waitFor({ state: 'detached' });
-  await agir(eva, '48260', 'Informar previsão', '', d => d.getByLabel('Sem previsão').check()); await ir(ate, 'Minha fila'); await cartao(ate, '48260').waitFor(); await eva.context().close(); ok('compras EPI e geral separadas, com troca de setor');
+  await agir(eva, '48260', 'Informar previsão', '', d => d.getByLabel('Sem previsão').check()); await ir(ate, 'Minha fila'); await cartao(ate, '48260').waitFor(); ok('compras EPI e geral separadas, com troca de setor');
+  await ir(adm, 'Equipe'); await adm.locator('.pessoa', { hasText: 'Eva' }).getByRole('button', { name: 'Editar' }).click();
+  await adm.locator('dialog').getByLabel('Setor').selectOption('atendimento'); await adm.locator('dialog').getByRole('button', { name: 'Salvar' }).click();
+  await cartao(eva, '48260').waitFor(); assert.deepEqual(await eva.locator('nav [data-tela]').evaluateAll(b => b.map(x => x.dataset.tela)), ['fila', 'painel']); await eva.context().close(); ok('troca de setor vale na hora');
+
+  // Vários de uma vez, com a mesma nota escrita de formas diferentes.
+  await registrar('NF 000.048.270', [['00101', 1], ['00102', 2]]); await registrar('48271', [['00103', 3]]);
+  await sep.getByLabel('Número da nota').fill('48.270'); await sep.getByLabel('Produto', { exact: true }).first().fill('00101'); await sep.locator('.sugestoes button').first().click(); await visivel(sep, 'Já existe uma falta aberta');
+  await cartao(com, '48271').waitFor(); await com.getByRole('button', { name: 'Mesma previsão para vários' }).click(); await com.locator('dialog').getByLabel('Data prevista').fill(dia(3));
+  await com.locator('dialog').getByRole('button', { name: 'Aplicar' }).click(); await visivel(com, '3 itens atualizados');
+  await agir(ate, '48270', 'Cliente aguarda', '9W'); await agir(ate, '48270', 'Cliente aguarda', '12W'); await agir(ate, '48271', 'Cliente aguarda');
+  await ir(com, 'Chegadas'); await foto(com, '22-chegadas-compras'); await com.getByRole('button', { name: 'Data mudou para vários' }).click();
+  await com.locator('dialog').getByLabel('Data prevista').fill(dia(8)); await com.locator('dialog').getByRole('button', { name: 'Aplicar' }).click(); await visivel(com, 'Marque pelo menos um item');
+  await com.locator('dialog').getByLabel('Nota 48271').check(); await com.locator('dialog').getByRole('button', { name: 'Aplicar' }).click(); await visivel(com, '1 item atualizado');
+  await agir(ate, '48271', 'Cliente aguarda'); await cartao(com, '48271').waitFor();
+  await com.getByRole('button', { name: 'Chegaram vários' }).click(); await com.locator('dialog').getByLabel('Marcar todos').check(); await foto(com, '23-chegaram-varios');
+  await com.locator('dialog').getByRole('button', { name: 'Aplicar' }).click(); await visivel(com, '3 itens atualizados'); await visivel(com, 'Nenhum produto aguardando'); await ir(com, 'Minha fila');
+  await ir(sep, 'Minha fila'); await cartao(sep, '48270').nth(1).waitFor(); await cartao(sep, '48271').waitFor();
+  const log2 = await pessoa(); await entrar(log2, 'lia', 'senha-lia');
+  for (const n of ['48270', 'NF 48.270', '000048270']) { await log2.getByLabel('Número da nota').fill(n); await log2.getByRole('button', { name: 'Buscar' }).click(); await visivel(log2, 'Nota 48270'); assert.equal(await log2.locator('main article').count(), 2); }
+  await log2.context().close(); ok('vários de uma vez: previsão, data nova e chegada; nota encontrada de qualquer jeito');
   await ir(adm, 'Resumo'); await visivel(adm, 'Marcas que mais faltam'); await foto(adm, '11-resumo'); await largura(adm, 'resumo');
   const [baixa] = await Promise.all([adm.waitForEvent('download'), adm.getByRole('button', { name: 'Baixar cópia' }).click()]);
   assert.match(fs.readFileSync(await baixa.path(), 'utf8'), /"48210";"00101"/); ok('painel, resumo e cópia CSV');
@@ -187,6 +223,7 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await cartao(ate, '48222').first().waitFor(); await cartao(ate, '48222').getByRole('button', { name: 'Devolução' }).click(); await ate.locator('dialog').getByRole('button', { name: 'Confirmar' }).click();
   await visivel(ate, 'Nada foi salvo'); await ate.locator('dialog').getByRole('button', { name: 'Voltar' }).click(); await ate.context().setOffline(false); ok('sem internet: mostra dados e bloqueia ações');
 
+  await semServidor; await versaoNova;
   await ir(adm, 'Equipe'); await adm.locator('.pessoa', { hasText: 'Bianca' }).getByRole('button', { name: 'Trocar senha' }).click();
   await adm.locator('dialog').getByLabel('Nova senha').fill('outra-senha-9'); await adm.locator('dialog').getByRole('button', { name: 'Trocar senha' }).click(); await adm.locator('dialog').waitFor({ state: 'detached' });
   await visivel(com, 'Este acesso não está ativo'); await entrar(com, 'bianca', 'senha-bianca'); await visivel(com, 'Usuário ou senha incorretos.');

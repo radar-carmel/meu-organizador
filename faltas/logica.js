@@ -55,6 +55,13 @@ export function situacao(f) {
   }
 }
 
+// "NF 000.048.210", "nº 48210" e "48210" são a mesma nota.
+export function limparNota(v) {
+  const t = String(v ?? '').replace(/\s+/g, ' ').trim();
+  const n = t.replace(/^(nota fiscal|nota|nf-?e|nf|n[º°])[\s:.nº°-]*/i, '') || t;
+  return /^\d[\d. ]*$/.test(n) ? n.replace(/\D/g, '').replace(/^0+(?=\d)/, '') : n;
+}
+
 export const normalizar = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 export const idMarca = m => normalizar(m).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'sem-marca';
 
