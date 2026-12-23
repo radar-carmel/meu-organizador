@@ -160,3 +160,5 @@ nav button { padding-left: 11px; padding-right: 11px; }
   header { padding-left: 12px; padding-right: 12px; }
   nav button { padding: 8px 6px; font-size: 14px; } .num { margin-left: 4px; }
 }
+.consulta { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-bottom: 24px; }
+.consulta label { flex: 1 1 180px; max-width: 360px; }

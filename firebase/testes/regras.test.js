@@ -1,13 +1,14 @@
 import test, { before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { query, where, doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp } from 'firebase/firestore';
 
 let env;
 const PERFIS = {
   sep: { nome: 'Sep', setor: 'separacao', admin: false, ativo: true },
   com: { nome: 'Com', setor: 'compras', admin: false, ativo: true },
   ate: { nome: 'Ate', setor: 'atendimento', admin: false, ativo: true },
+  log: { nome: 'Log', setor: 'logistica', admin: false, ativo: true },
   adm: { nome: 'Adm', setor: 'geral', admin: true, ativo: true },
   ina: { nome: 'Ina', setor: 'compras', admin: false, ativo: false }
 };
@@ -53,6 +54,18 @@ test('leitura: só perfil ativo', async () => {
   for (const u of [null, 'ina', 'estranho']) {
     for (const c of ['faltas', 'catalogo', 'marcas', 'config', 'faltas/f/historico']) await assertFails(getDocs(collection(como(u), c)));
   }
+});
+test('logística: consulta tudo, não grava nada', async () => {
+  await semear('previsao');
+  const db = como('log');
+  await assertSucceeds(getDocs(query(collection(db, 'faltas'), where('nota', '==', '1'))));
+  await assertSucceeds(getDocs(collection(db, 'faltas/f/historico')));
+  await assertFails(criar('log'));
+  const comentar = u => { const d = como(u), b = writeBatch(d); b.update(doc(d, 'faltas/f'), { versao: 2 }); b.set(doc(d, 'faltas/f/historico/2'), hist(u, 2, 'comentario', 'previsao', 'previsao', { detalhe: 'x' })); return b.commit(); };
+  await assertFails(comentar('log')); await assertSucceeds(comentar('com'));
+  for (const [, acao, de, para, d] of PASSOS) { await semear(de); await assertFails(passo('log', acao, de, para, d)); }
+  await assertSucceeds(setDoc(doc(como('adm'), 'perfis/novo'), PERFIS.log));
+  await assertFails(setDoc(doc(como('adm'), 'perfis/novo2'), { ...PERFIS.log, setor: 'outro' }));
 });
 test('logins: consulta por nome exato, sem listar nem alterar', async () => {
   await assertSucceeds(getDoc(doc(como(null), 'logins/com')));

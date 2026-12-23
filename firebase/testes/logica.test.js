@@ -55,6 +55,12 @@ test('marcas aguardadas: a mais próxima primeiro', () => {
   const r = L.chegadasPorMarca([f('B', null, 1), f('A', '2026-12-30', 2), f('C', '2026-12-28', 1), f('a', '2026-12-29', 3)]);
   assert.deepEqual(r.map(g => [g.nome, g.proxima, g.unidades]), [['C', '2026-12-28', 1], ['A', '2026-12-29', 5], ['B', null, 1]]);
 });
+test('situação explicada para a logística em todas as etapas', () => {
+  const textos = Object.keys(L.ETAPAS).map(etapa => L.situacao({ etapa, previsao: null }));
+  assert.equal(new Set(textos).size, textos.length);
+  assert.match(L.situacao({ etapa: 'chegada', previsao: '2026-12-30' }), /30\/12\/2026/);
+  assert.match(L.situacao({ etapa: 'cliente', previsao: null, chegouEm: new Date() }), /chegou/);
+});
 test('ações mudam quando o produto já chegou', () => {
   const ids = f => L.acoesDa(f).map(a => a[0]);
   assert.deepEqual(ids({ etapa: 'cliente' }), ['chegou_antes', 'cliente_aguarda', 'cliente_nao_aguarda']);

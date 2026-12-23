@@ -27,7 +27,7 @@ service cloud.firestore {
       // O admin não pode desativar nem rebaixar a própria conta por engano.
       allow create, update: if admin() && request.auth.uid != uid
         && texto(request.resource.data.nome, 1, 60)
-        && request.resource.data.setor in ['separacao', 'compras', 'atendimento', 'geral']
+        && request.resource.data.setor in ['separacao', 'compras', 'atendimento', 'logistica', 'geral']
         && request.resource.data.admin is bool
         && request.resource.data.ativo is bool;
       allow delete: if false;
@@ -85,7 +85,8 @@ service cloud.firestore {
         let acao = registro().acao;
         let campos = n.diff(o).affectedKeys();
         return p.ativo == true && o.aberta == true && n.versao == o.versao + 1 && (
-          (acao == 'comentario' && campos.hasOnly(['versao']))
+          // A logística só consulta.
+          (acao == 'comentario' && p.setor != 'logistica' && campos.hasOnly(['versao']))
           || (acao == 'anulada' && p.admin == true && n.etapa == 'anulada' && n.etapaDesde == request.time
             && campos.hasOnly(['etapa', 'etapaDesde', 'versao', 'aberta', 'fechadaEm']) && fechou(n))
           || (acao in passos() && passoValido(passos()[acao], acao, n, o, p, campos)));

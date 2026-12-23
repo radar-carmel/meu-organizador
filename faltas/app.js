@@ -158,6 +158,7 @@ function lerFalta(s) {
 
 function assinar() {
   E.carregou = false; E.produtosProntos = false;
+  if (soConsulta()) return; // a logística busca uma nota por vez
   paradas.push(onSnapshot(query(collection(db, 'faltas'), where('aberta', '==', true)), s => {
     E.faltas = s.docs.map(lerFalta).sort((a, b) => a.etapaDesde - b.etapaDesde);
     E.carregou = true;
@@ -170,6 +171,7 @@ function assinar() {
   }, () => produtosProntos()));
 }
 
+const soConsulta = () => E.perfil.setor === 'logistica' && !E.perfil.admin;
 const pode = a => E.perfil.admin || (a.setor || ETAPAS[a.de]?.setor) === E.perfil.setor;
 const minhaFila = () => E.faltas.filter(f => {
   if (!exigeAcao(f)) return false;
@@ -282,12 +284,12 @@ function prazo(marca) {
 }
 
 // ---------- Estrutura ----------
-const TELAS = { fila: ['Minha fila', telaFila], painel: ['Painel geral', telaPainel], nova: ['Nova falta', telaNova], chegadas: ['Chegadas', telaChegadas],
+const TELAS = { consulta: ['Consultar nota', telaConsulta], fila: ['Minha fila', telaFila], painel: ['Painel geral', telaPainel], nova: ['Nova falta', telaNova], chegadas: ['Chegadas', telaChegadas],
   resumo: ['Resumo', telaResumo], produtos: ['Produtos', telaProdutos], equipe: ['Equipe', telaEquipe] };
 
 function montar() {
   const p = E.perfil;
-  const telas = ['fila', 'painel', ...(p.admin || p.setor === 'separacao' ? ['nova'] : []), ...(p.admin || p.setor !== 'atendimento' ? ['chegadas'] : []), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
+  const telas = soConsulta() ? ['consulta'] : ['fila', 'painel', ...(p.admin || p.setor === 'separacao' ? ['nova'] : []), ...(p.admin || p.setor !== 'atendimento' ? ['chegadas'] : []), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
   $app.replaceChildren(
     h('header', null, h('span', { class: 'logo' }, h('img', { src: 'logo.png', alt: 'Carmel' }), 'Radar de Estoque'),
       h('nav', { 'aria-label': 'Telas' }, telas.map(t => h('button', { 'data-tela': t, onclick: () => ir(t) }, TELAS[t][0],
@@ -295,7 +297,7 @@ function montar() {
       h('div', { class: 'quem' }, h('span', null, p.nome), h('button', { class: 'link', onclick: sair }, 'Sair'))),
     h('div', { id: 'semrede', hidden: navigator.onLine }, 'Sem conexão. Você vê os últimos dados, mas não pode registrar nada agora.'),
     h('main', null));
-  ir('fila');
+  ir(telas[0]);
 }
 const rede = () => { const e = document.getElementById('semrede'); if (e) e.hidden = navigator.onLine; };
 addEventListener('online', rede); addEventListener('offline', rede);
@@ -392,6 +394,37 @@ function telaChegadas(main) {
 async function copiar(texto) {
   try { await navigator.clipboard.writeText(texto); avisar('Lista copiada.'); }
   catch { abrirDialogo('Copie o texto', h('textarea', { rows: 10, readonly: true, value: texto })); }
+}
+
+// ---------- Consultar nota ----------
+function telaConsulta(main) {
+  const nota = h('input', { id: 'notabusca', type: 'search', inputmode: 'numeric', maxlength: 30, required: true, autocomplete: 'off' });
+  const saida = h('div', { 'aria-live': 'polite' });
+  const vazio = t => saida.replaceChildren(h('p', { class: 'vazio' }, t));
+  let n = '', faltas = null;
+  desenhar = () => {
+    if (!faltas) return;
+    if (!faltas.length) return vazio(`Nenhuma falta registrada para a nota ${n}. Confira se o número está certo.`);
+    saida.replaceChildren(h('section', { class: 'grupo' },
+      h('div', { class: 'topo' }, h('div', null, h('h2', null, `Nota ${n}`), h('p', { class: 'suave' }, `${faltas.length} ${faltas.length === 1 ? 'produto registrado' : 'produtos registrados'} como falta`))),
+      h('div', { class: 'lista' }, faltas.map(f => h('article', { class: 'cartao' },
+        h('div', { class: 'cab' }, h('span', { class: 'nota' }, ETAPAS[f.etapa].nome), h('span', { class: 'tempo' }, L.haQuanto(f.etapaDesde, new Date()))),
+        h('div', { class: 'meio' }, h('div', null, h('div', { class: 'produto' }, f.produto),
+          h('small', null, [f.sku && `SKU ${f.sku}`, f.marca, `${f.quantidade} un.`].filter(Boolean).join(' · '))), h('div', null, L.situacao(f))),
+        h('div', { class: 'fim' }, h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')))))));
+  };
+  main.append(topo('Consultar nota'), h('form', { class: 'consulta', onsubmit: ev => {
+    ev.preventDefault();
+    n = nota.value.trim(); if (!n) return;
+    pararTela(); faltas = null; vazio('Buscando…');
+    // Fica ao vivo: se a situação mudar com a nota na tela, ela se atualiza.
+    pararTela = onSnapshot(query(collection(db, 'faltas'), where('nota', '==', n)), { includeMetadataChanges: true }, s => {
+      if (s.empty && s.metadata.fromCache) { if (!navigator.onLine) vazio('Sem conexão. Não foi possível buscar; tente de novo.'); return; }
+      faltas = s.docs.map(lerFalta).sort((a, b) => b.aberta - a.aberta || b.etapaDesde - a.etapaDesde);
+      desenhar();
+    }, e => vazio(traduzir(e)));
+  } }, campo('Número da nota', nota), h('button', { class: 'forte', type: 'submit' }, 'Buscar')), saida);
+  nota.focus();
 }
 
 // ---------- Painel geral ----------
@@ -571,7 +604,7 @@ function dialogoDetalhe(f) {
     prazo(f.marca),
     h('div', { class: 'linha' }, botoes(f).map(b => { b.addEventListener('click', () => d.close()); return b; })),
     h('h3', null, 'Histórico'), lista,
-    f.aberta && h('form', { class: 'comentar', onsubmit: ev => {
+    f.aberta && !soConsulta() && h('form', { class: 'comentar', onsubmit: ev => {
       ev.preventDefault();
       if (!texto.value.trim()) return;
       executar(ev.submitter, async () => { await mudar(f, 'comentario', { detalhe: texto.value.trim() }); avisar('Comentário salvo.'); d.close(); });
@@ -746,7 +779,7 @@ async function criarConta(usuario, senha, dados, anterior) {
 
 function telaEquipe(main) {
   const lista = h('div', { class: 'painel' });
-  const opcoes = atual => h('select', null, ['separacao', 'compras', 'atendimento'].map(s => h('option', { value: s, selected: s === atual }, SETORES[s])));
+  const opcoes = atual => h('select', null, ['separacao', 'compras', 'atendimento', 'logistica'].map(s => h('option', { value: s, selected: s === atual }, SETORES[s])));
   const campoSenha = () => h('input', { type: 'text', minlength: 8, maxlength: 60, required: true, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
 
   function nova() {

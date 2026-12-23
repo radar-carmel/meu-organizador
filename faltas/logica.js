@@ -1,6 +1,6 @@
 // Regras e cálculos sem tela nem banco, para poderem ser testados sozinhos.
 
-export const SETORES = { separacao: 'Separação', compras: 'Compras', atendimento: 'Atendimento', geral: 'Geral' };
+export const SETORES = { separacao: 'Separação', compras: 'Compras', atendimento: 'Atendimento', logistica: 'Logística', geral: 'Geral' };
 
 export const ETAPAS = {
   previsao:   { nome: 'Verificar previsão', setor: 'compras', aberta: true },
@@ -33,6 +33,22 @@ export const ACOES = {
 };
 
 export const acoesDa = f => Object.entries(ACOES).filter(([, a]) => [].concat(a.de || []).includes(f.etapa) && (!a.quando || a.quando(f)));
+
+// Situação em palavras simples, para quem só consulta.
+export function situacao(f) {
+  switch (f.etapa) {
+    case 'previsao': return 'Em falta. Compras está verificando a previsão de chegada.';
+    case 'cliente': return f.chegouEm ? 'O produto chegou. Atendimento está confirmando com o cliente antes do envio.'
+      : `${f.previsao ? `Previsão de chegada: ${dataBR(f.previsao)}` : 'Sem previsão de chegada'}. Atendimento está consultando o cliente.`;
+    case 'chegada': return `O cliente aguarda. ${f.previsao ? `Previsão de chegada: ${dataBR(f.previsao)}` : 'Sem previsão de chegada'}.`;
+    case 'envio': return 'O produto chegou. Separação vai enviar.';
+    case 'avisar': return 'Pedido enviado. Falta informar o cliente.';
+    case 'devolucao': return 'O cliente não vai aguardar. Cancelamento em andamento.';
+    case 'finalizado': return 'Pedido enviado e cliente informado.';
+    case 'cancelado': return 'Cancelado, com a devolução concluída.';
+    default: return 'Registro anulado.';
+  }
+}
 
 export const normalizar = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 export const idMarca = m => normalizar(m).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'sem-marca';
