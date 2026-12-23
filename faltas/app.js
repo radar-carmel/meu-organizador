@@ -113,7 +113,7 @@ function telaEntrar(mensagem) {
       erro.textContent = /invalid|not-found|wrong|missing/.test(c) ? 'Usuário ou senha incorretos.' : traduzir(e);
       botao.disabled = false;
     }
-  } }, h('h1', null, 'Carmel sem estoque'), campo('Usuário', usuario), campo('Senha', senha), erro, botao,
+  } }, h('div', { class: 'marca' }, h('img', { src: 'logo.png', alt: 'Carmel' })), h('h1', null, 'Radar de Estoque'), campo('Usuário', usuario), campo('Senha', senha), erro, botao,
     h('small', null, 'Esqueceu a senha? Peça uma nova a quem administra o painel.')));
 }
 
@@ -289,7 +289,7 @@ function montar() {
   const p = E.perfil;
   const telas = ['fila', 'painel', ...(p.admin || p.setor === 'separacao' ? ['nova'] : []), ...(p.admin || p.setor !== 'atendimento' ? ['chegadas'] : []), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
   $app.replaceChildren(
-    h('header', null, h('span', { class: 'logo' }, 'Carmel sem estoque'),
+    h('header', null, h('span', { class: 'logo' }, h('img', { src: 'logo.png', alt: 'Carmel' }), 'Radar de Estoque'),
       h('nav', { 'aria-label': 'Telas' }, telas.map(t => h('button', { 'data-tela': t, onclick: () => ir(t) }, TELAS[t][0],
         t === 'fila' && h('span', { id: 'contador', class: 'num', hidden: true })))),
       h('div', { class: 'quem' }, h('span', null, p.nome), h('button', { class: 'link', onclick: sair }, 'Sair'))),
@@ -320,21 +320,22 @@ const etiquetaTempo = f => {
 };
 const mesmaNota = f => E.faltas.filter(x => x.nota === f.nota && x.id !== f.id).length;
 
-function resumoCartao(f) {
+function resumoCartao(f, situacao) {
   const outras = mesmaNota(f);
-  return [h('div', { class: 'cab' }, h('span', { class: 'nota' }, `Nota ${f.nota}`), etiquetaTempo(f)),
+  return [h('div', { class: 'cab' }, h('span', { class: 'nota' }, `Nota ${f.nota}`), etiquetaTempo(f)), h('div', { class: 'meio' },
     h('div', null, h('div', { class: 'produto' }, f.produto),
       h('small', null, [f.sku && `SKU ${f.sku}`, f.marca, `${f.quantidade} un.`].filter(Boolean).join(' · '))),
     (f.etapa === 'cliente') && f.chegouEm && h('div', { class: 'escolhido' }, 'O produto já chegou. Confirme com o cliente e solicite o envio.'),
     (f.etapa === 'cliente') && !f.chegouEm && h('div', null, 'Previsão: ', h('strong', null, L.dataBR(f.previsao))),
     (f.etapa === 'avisar') && h('div', { class: 'escolhido' }, 'Pedido enviado. Falta informar o cliente.'),
-    outras > 0 && h('small', null, `Mais ${outras} ${outras === 1 ? 'item' : 'itens'} desta nota em aberto`)];
+    outras > 0 && h('small', null, `Mais ${outras} ${outras === 1 ? 'item' : 'itens'} desta nota em aberto`),
+    typeof situacao === 'string' && h('small', null, situacao))];
 }
 function botoes(f) {
   return L.acoesDa(f).filter(([, a]) => pode(a)).map(([id, a], i) =>
     h('button', { class: i === 0 ? 'forte' : '', onclick: () => dialogoAcao(f, id) }, a.botao));
 }
-const cartao = (f, situacao) => h('article', { class: 'cartao' }, resumoCartao(f), typeof situacao === 'string' && h('small', null, situacao),
+const cartao = (f, situacao) => h('article', { class: 'cartao' }, resumoCartao(f, situacao),
   h('div', { class: 'fim' }, botoes(f), h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')));
 
 // ---------- Minha fila ----------
