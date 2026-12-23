@@ -56,6 +56,8 @@ service cloud.firestore {
           'previsao_alterada':   ['compras', 'chegada', 'cliente', ['previsao', 'primeiraPrevisao']],
           'chegou':              ['compras', 'chegada', 'envio', ['chegouEm']],
           'chegou_enviado':      ['separacao', 'chegada', 'avisar', ['chegouEm']],
+          'chegou_antes':        ['separacao', 'cliente', 'cliente', ['chegouEm']],
+          'solicitar_envio':     ['atendimento', 'cliente', 'envio', []],
           'cliente_aguarda':     ['atendimento', 'cliente', 'chegada', []],
           'cliente_nao_aguarda': ['atendimento', 'cliente', 'devolucao', []],
           'devolvido':           ['atendimento', 'devolucao', 'cancelado', ['aberta', 'fechadaEm']],
@@ -65,7 +67,10 @@ service cloud.firestore {
       }
       function fechou(n) { return n.aberta == false && n.fechadaEm == request.time; }
       function extras(acao, n, o) {
-        return acao in ['cliente_aguarda', 'cliente_nao_aguarda', 'enviado']
+        return acao in ['cliente_nao_aguarda', 'enviado']
+          || (acao == 'cliente_aguarda' && o.chegouEm == null)
+          || (acao == 'solicitar_envio' && o.chegouEm != null)
+          || (acao == 'chegou_antes' && o.chegouEm == null && n.chegouEm == request.time)
           || (acao in ['chegou', 'chegou_enviado'] && n.chegouEm == request.time)
           || (acao in ['cliente_avisado', 'devolvido'] && fechou(n))
           || (acao in ['previsao_informada', 'previsao_alterada']
@@ -86,7 +91,7 @@ service cloud.firestore {
           || (acao in passos() && passoValido(passos()[acao], acao, n, o, p, campos)));
       }
       function passoValido(r, acao, n, o, p, campos) {
-        return (p.admin == true || p.setor == r[0]) && o.etapa == r[1] && n.etapa == r[2]
+        return (p.admin == true || p.setor == r[0]) && (o.etapa == r[1] || (acao == 'chegou_antes' && o.etapa == 'previsao')) && n.etapa == r[2]
           && n.etapaDesde == request.time
           && campos.hasOnly(r[3].concat(['etapa', 'etapaDesde', 'versao']))
           && extras(acao, n, o);

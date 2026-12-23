@@ -124,10 +124,18 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await agir(ate, '48210', 'Cliente informado', 'Refletor'); ok('aguarda, chegou, enviado, cliente avisado');
 
   await agir(ate, '48210', 'Cliente aguarda', 'Lâmpada'); await ir(sep, 'Chegadas');
-  await agir(sep, '48210', 'Chegou e foi enviado'); await visivel(sep, 'Nenhum produto aguardando'); ok('separação vê marcas aguardadas e registra o envio');
+  await agir(sep, '48210', 'Chegou e foi enviado'); await cartao(sep, '48210').waitFor({ state: 'detached' }); ok('separação vê marcas aguardadas e registra o envio');
   await cartao(ate, '48210').getByRole('button', { name: 'Cliente informado' }).waitFor(); await foto(ate, '14-avisar');
   await cartao(ate, '48210').getByRole('button', { name: 'Detalhes' }).click(); await ate.locator('.historico li').nth(1).waitFor(); assert.equal(await ate.getByText(/whatsapp/i).count(), 0); await ate.getByRole('button', { name: 'Fechar' }).click();
   await agir(ate, '48210', 'Cliente informado'); await cartao(ate, '48210').waitFor({ state: 'detached' }); ok('atendimento é informado, avisa o cliente e finaliza');
+
+  // O produto chega antes de compras responder: só envia depois de confirmar com o cliente.
+  const cedoNota = cartao(sep, '48250'); await cedoNota.getByText('Compras ainda não informou').waitFor();
+  assert.equal(await cedoNota.getByRole('button', { name: 'Chegou e foi enviado' }).count(), 0);
+  await agir(sep, '48250', 'Produto chegou'); await cedoNota.waitFor({ state: 'detached' }); await cartao(com, '48250').waitFor({ state: 'detached' });
+  await cartao(ate, '48250').getByText('O produto já chegou').waitFor(); assert.equal(await cartao(ate, '48250').getByRole('button', { name: 'Cliente aguarda' }).count(), 0); await foto(ate, '15-solicitar-envio');
+  await agir(ate, '48250', 'Solicitar envio'); await ir(sep, 'Minha fila'); await agir(sep, '48250', 'Pedido enviado');
+  await agir(ate, '48250', 'Cliente informado'); ok('chegou antes: atendimento confirma, solicita o envio e finaliza');
 
   // Duas pessoas na mesma falta: a segunda é recusada.
   await cartao(ate, '48222').getByRole('button', { name: 'Cliente aguarda' }).click();

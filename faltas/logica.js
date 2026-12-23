@@ -18,7 +18,9 @@ export const ABERTAS = Object.keys(ETAPAS).filter(e => ETAPAS[e].aberta);
 export const ACOES = {
   criada:              { feito: 'registrou a falta' },
   previsao_informada:  { de: 'previsao', para: 'cliente', botao: 'Informar previsão', feito: 'informou a previsão' },
-  cliente_aguarda:     { de: 'cliente', para: 'chegada', botao: 'Cliente aguarda', feito: 'confirmou que o cliente aguarda' },
+  chegou_antes:        { de: ['previsao', 'cliente'], para: 'cliente', setor: 'separacao', quando: f => !f.chegouEm, botao: 'Produto chegou', feito: 'registrou que o produto chegou antes da resposta do cliente' },
+  cliente_aguarda:     { de: 'cliente', quando: f => !f.chegouEm, para: 'chegada', botao: 'Cliente aguarda', feito: 'confirmou que o cliente aguarda' },
+  solicitar_envio:     { de: 'cliente', para: 'envio', quando: f => !!f.chegouEm, botao: 'Solicitar envio', feito: 'confirmou com o cliente e solicitou o envio' },
   cliente_nao_aguarda: { de: 'cliente', para: 'devolucao', botao: 'Não aguarda', feito: 'informou que o cliente não aguarda' },
   chegou:              { de: 'chegada', para: 'envio', botao: 'Produto chegou', feito: 'registrou a chegada do produto' },
   previsao_alterada:   { de: 'chegada', para: 'cliente', botao: 'Data mudou', feito: 'mudou a previsão' },
@@ -29,6 +31,8 @@ export const ACOES = {
   anulada:             { para: 'anulada', botao: 'Anular registro', feito: 'anulou o registro' },
   comentario:          { feito: 'comentou' }
 };
+
+export const acoesDa = f => Object.entries(ACOES).filter(([, a]) => [].concat(a.de || []).includes(f.etapa) && (!a.quando || a.quando(f)));
 
 export const normalizar = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 export const idMarca = m => normalizar(m).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'sem-marca';

@@ -87,12 +87,14 @@ const PASSOS = [
   ['com', 'previsao_alterada', 'chegada', 'cliente', prev],
   ['com', 'chegou', 'chegada', 'envio', { chegouEm: agora }],
   ['sep', 'chegou_enviado', 'chegada', 'avisar', { chegouEm: agora }],
+  ['sep', 'chegou_antes', 'previsao', 'cliente', { chegouEm: agora }],
+  ['sep', 'chegou_antes', 'cliente', 'cliente', { chegouEm: agora }],
   ['sep', 'enviado', 'envio', 'avisar', {}],
   ['ate', 'cliente_avisado', 'avisar', 'finalizado', fim],
   ['ate', 'devolvido', 'devolucao', 'cancelado', fim],
   ['adm', 'anulada', 'cliente', 'anulada', fim]
 ];
-for (const [dono, acao, de, para, d] of PASSOS) test(`passo ${acao}`, async () => {
+for (const [dono, acao, de, para, d] of PASSOS) test(`passo ${acao} de ${de}`, async () => {
   await semear(de);
   for (const u of ['sep', 'com', 'ate', 'ina', 'estranho'].filter(x => x !== dono)) await assertFails(passo(u, acao, de, para, d));
   await assertFails(passo(dono, acao, de, para, d, null));                       // sem histórico
@@ -101,6 +103,17 @@ for (const [dono, acao, de, para, d] of PASSOS) test(`passo ${acao}`, async () =
   await assertFails(passo(dono, acao, de, para, d, { nome: 'Outro' }));          // finge ser outra pessoa
   await assertSucceeds(passo(dono, acao, de, para, d));
   await assertFails(passo(dono, acao, de, para, d));                             // repetição, versão velha
+});
+test('envio só é solicitado com o produto na casa; aguardar, só sem ele', async () => {
+  await semear('cliente');
+  await assertFails(passo('ate', 'solicitar_envio', 'cliente', 'envio'));
+  await semear('cliente', { chegouEm: passado });
+  await assertFails(passo('ate', 'cliente_aguarda', 'cliente', 'chegada'));
+  await assertFails(passo('sep', 'chegou_antes', 'cliente', 'cliente', { chegouEm: agora }));
+  for (const u of ['sep', 'com', 'ina', 'estranho']) await assertFails(passo(u, 'solicitar_envio', 'cliente', 'envio'));
+  await assertSucceeds(passo('ate', 'solicitar_envio', 'cliente', 'envio'));
+  for (const e of ['previsao', 'cliente']) { await semear(e); await assertFails(passo('sep', 'chegou_enviado', e, 'avisar', { chegouEm: agora })); }
+  await semear('envio'); await assertFails(passo('sep', 'chegou_antes', 'envio', 'cliente', { chegouEm: agora }));
 });
 test('admin age em qualquer etapa, mas não pula etapas', async () => {
   await semear('envio'); await assertSucceeds(passo('adm', 'enviado', 'envio', 'avisar'));
