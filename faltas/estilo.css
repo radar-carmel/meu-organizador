@@ -77,6 +77,7 @@ main { max-width: 1440px; margin: auto; padding: 24px; }
 .manual { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .sugestoes { border: 1px solid #B8B2A5; border-radius: 8px; overflow: hidden; }
 .sugestoes button { display: block; width: 100%; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; text-align: left; font-weight: 500; }
+.espera { padding: 12px 16px; color: var(--text-muted); }
 .escolhido { padding: 10px 12px; border-radius: 8px; background: var(--ok-light); }
 .erro { color: var(--vermelho); font-weight: 600; }
 .atencao { padding: 10px 12px; border-radius: 8px; background: var(--amarelo-light); color: var(--amarelo); }

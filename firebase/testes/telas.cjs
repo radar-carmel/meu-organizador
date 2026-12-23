@@ -70,6 +70,16 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await Promise.all([sep, com, ate].map(p => visivel(p, 'Nada pendente')));
   assert.equal(await com.locator('nav button').count(), 2); ok('cada setor só vê as suas telas');
 
+  // Digitar antes de a lista de produtos chegar: a busca espera e se completa sozinha.
+  const cedo = await pessoa(390, 844);
+  await cedo.evaluate(() => { const abrir = IDBFactory.prototype.open; IDBFactory.prototype.open = function (n, v) { // segura só a leitura da lista de produtos
+    const r = abrir.call(this, n, v); if (n !== 'faltas-catalogo') return r;
+    const falso = {}; r.onupgradeneeded = e => falso.onupgradeneeded?.(e); r.onsuccess = () => setTimeout(() => falso.onsuccess?.(), 2500); r.onerror = () => falso.onerror?.();
+    Object.defineProperties(falso, { result: { get: () => r.result }, error: { get: () => r.error } }); return falso; }; });
+  await entrar(cedo, 'rafael', 'senha-rafael'); await ir(cedo, 'Nova falta'); await cedo.getByLabel('Produto', { exact: true }).first().fill('lampada 9w');
+  await visivel(cedo, 'Carregando a lista de produtos'); assert.equal(await cedo.getByText('Não encontrei').count(), 0);
+  await cedo.locator('.sugestoes').getByText('Lâmpada LED 9W branca fria').waitFor(); await cedo.context().close(); ok('busca espera a lista de produtos carregar');
+
   async function registrar(nota, itens, fotografar) {
     await ir(sep, 'Nova falta'); await sep.getByLabel('Número da nota').fill(nota);
     for (let i = 0; i < itens.length; i++) {
@@ -77,11 +87,11 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
       const it = sep.locator('.item').nth(i), [busca, q, manual] = itens[i];
       await it.getByLabel('Produto', { exact: true }).first().fill(busca);
       if (manual) { await it.getByRole('button', { name: /Não encontrei/ }).click(); await it.getByLabel('Marca').fill(manual); }
-      else { if (fotografar && !i) await foto(sep, '02-nova-falta-busca'); await it.locator('.sugestoes button').first().click(); }
+      else { if (fotografar && !i) await foto(sep, '02-nova-falta-busca'); await it.locator('.sugestoes button', { hasNotText: 'Não encontrei' }).first().click(); }
       await it.getByLabel('Quantidade').fill(String(q));
     }
     if (fotografar) { await foto(sep, '03-nova-falta'); await largura(sep, 'nova falta'); }
-    await sep.getByRole('button', { name: 'Registrar falta' }).click(); await visivel(sep, /enviadas? para compras/);
+    await sep.getByRole('button', { name: 'Registrar falta' }).click(); await visivel(sep, /enviadas? para compras/).catch(async e => { throw new Error(`falta ${nota} não registrada. Avisos: ${await sep.locator('#avisos').textContent()} | Botão desligado: ${await sep.getByRole('button', { name: 'Registrar falta' }).isDisabled()} | Itens: ${await sep.locator('.item').allInnerTexts()}`); });
     await sep.waitForFunction(() => document.getElementById('nota').value === '');
   }
   await registrar('48210', [['lampada 9w', 10], ['00103', 2]], true);

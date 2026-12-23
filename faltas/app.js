@@ -158,7 +158,7 @@ function lerFalta(s) {
 }
 
 function assinar() {
-  E.carregou = false; conhecidas = null;
+  E.carregou = false; conhecidas = null; E.produtosProntos = false;
   paradas.push(onSnapshot(query(collection(db, 'faltas'), where('aberta', '==', true)), s => {
     E.faltas = s.docs.map(lerFalta).sort((a, b) => a.etapaDesde - b.etapaDesde);
     E.carregou = true;
@@ -167,7 +167,11 @@ function assinar() {
     if (!s.metadata.fromCache || conhecidas) conhecidas = minhas;
     contar(); desenhar();
   }, e => avisar(traduzir(e), true)));
-  paradas.push(onSnapshot(doc(db, 'config', 'catalogo'), s => { if (s.exists()) carregarCatalogo(s.data()); }, () => {}));
+  paradas.push(onSnapshot(doc(db, 'config', 'catalogo'), async s => {
+    if (s.exists()) await carregarCatalogo(s.data());
+    else if (s.metadata.fromCache) return; // ainda não perguntou ao servidor
+    produtosProntos();
+  }, () => produtosProntos()));
 }
 
 const pode = a => E.perfil.admin || (a.setor || ETAPAS[a.de]?.setor) === E.perfil.setor;
@@ -213,6 +217,8 @@ function guardado(modo, fn) {
     };
   });
 }
+let aoCarregarProdutos = () => {}; // refaz a busca que a pessoa já tinha digitado
+function produtosProntos() { E.produtosProntos = true; aoCarregarProdutos(); }
 async function carregarCatalogo(info) {
   if (E.catalogo?.versao === info.versao) return;
   E.versaoAlvo = info.versao;
@@ -318,7 +324,7 @@ addEventListener('online', rede); addEventListener('offline', rede);
 setInterval(() => { if (E.perfil) { contar(); desenhar(); } }, 60000);
 
 function ir(tela) {
-  pararTela(); pararTela = () => {};
+  pararTela(); pararTela = () => {}; aoCarregarProdutos = () => {};
   E.tela = tela; desenhar = () => {};
   document.querySelectorAll('nav [data-tela]').forEach(b => b.dataset.tela === tela ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   const main = document.querySelector('main');
@@ -467,14 +473,16 @@ function telaNova(main) {
       escolhido.replaceChildren(h('strong', null, p.nome), h('br'), `Marca: ${p.marca || 'não cadastrada'}`);
       conferir();
     };
-    const naoAchei = () => { it.manual = true; it.produto = null; sug.hidden = true; escolhido.hidden = true; manual.hidden = false; if (/\d/.test(busca.value)) sku.value = busca.value; else nome.value = busca.value; nome.focus(); };
-    busca.addEventListener('input', () => {
-      it.produto = null; escolhido.hidden = true; conferir();
+    const naoAchei = () => { it.manual = true; it.produto = null; sug.hidden = true; escolhido.hidden = true; manual.hidden = false; if (/^\S*\d\S*$/.test(busca.value.trim())) sku.value = busca.value; else nome.value = busca.value; nome.focus(); };
+    const procurar = () => {
       const r = L.buscarProdutos(E.produtos, busca.value);
       sug.hidden = busca.value.trim().length < 2;
+      if (!E.produtosProntos) return sug.replaceChildren(h('p', { class: 'espera' }, 'Carregando a lista de produtos…'));
       sug.replaceChildren(...r.map(p => h('button', { type: 'button', onclick: () => escolher(p) }, p.nome, h('br'), h('small', null, [p.sku, p.marca].filter(Boolean).join(' · ')))),
         h('button', { type: 'button', onclick: naoAchei }, 'Não encontrei: digitar manualmente'));
-    });
+    };
+    it.procurar = () => { if (!it.produto && !it.manual && busca.value) procurar(); };
+    busca.addEventListener('input', () => { it.produto = null; escolhido.hidden = true; conferir(); procurar(); });
     // Leitor de código de barras ou digitação completa: Enter escolhe o SKU exato.
     busca.addEventListener('keydown', ev => {
       if (ev.key !== 'Enter') return;
@@ -503,6 +511,7 @@ function telaNova(main) {
     lista.push(it); itens.append(el);
   }
   novoItem();
+  aoCarregarProdutos = () => lista.forEach(it => it.procurar());
   const obs = h('textarea', { id: 'obs', maxlength: 500, rows: 2 });
   const botao = h('button', { class: 'forte', type: 'submit' }, 'Registrar falta');
   main.append(topo('Nova falta'), h('form', { class: 'painel estreito', onsubmit: ev => {
