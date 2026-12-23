@@ -112,10 +112,11 @@ export function porMarca(faltas) {
 }
 
 // Marcas aguardadas: a que chega primeiro no topo, sem previsão por último.
+// O que chega primeiro no topo; sem data, no fim.
+export const porPrevisao = faltas => [...faltas].sort((a, b) => (a.previsao || '9999').localeCompare(b.previsao || '9999'));
 export function chegadasPorMarca(faltas) {
-  const data = f => f.previsao || '9999';
-  return porMarca(faltas).map(g => {
-    g.faltas.sort((a, b) => data(a).localeCompare(data(b)));
+  return porMarca(faltas).map(x => {
+    const g = { ...x, faltas: porPrevisao(x.faltas) };
     return { ...g, proxima: g.faltas[0].previsao, unidades: g.faltas.reduce((t, f) => t + f.quantidade, 0) };
   }).sort((a, b) => (a.proxima || '9999').localeCompare(b.proxima || '9999') || a.nome.localeCompare(b.nome));
 }

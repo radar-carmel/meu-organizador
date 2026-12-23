@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=8334edc863';
-import * as L from './logica.js?v=8334edc863';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=576f08618b';
+import * as L from './logica.js?v=576f08618b';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -410,19 +410,26 @@ function seletorMarca(id) {
 }
 
 // ---------- Minha fila ----------
+// A separação vê também o que ainda não teve resposta, porque o produto pode chegar antes.
+const ESPERA = { previsao: 'Compras ainda não informou a previsão', cliente: 'Atendimento está consultando o cliente', chegada: 'O cliente está aguardando' };
+const aguardaChegar = f => f.etapa in ESPERA && !f.chegouEm;
+
 function telaFila(main) {
   const compras = ehCompras() || E.perfil.admin;
+  // Quem recebe a mercadoria tem, embaixo das tarefas, tudo o que está para chegar.
+  const recebe = () => (E.perfil.admin ? E.setorFila : E.perfil.setor) === 'separacao';
   const lista = h('div');
   const filtro = E.perfil.admin && h('select', { 'aria-label': 'Setor', onchange: ev => { E.setorFila = ev.target.value; contar(); desenhar(); } },
     h('option', { value: '' }, 'Todos os setores'), ['separacao', 'compras', 'compras_epi', 'atendimento'].map(s => h('option', { value: s, selected: s === E.setorFila }, SETORES[s])));
   const agrupar = compras && h('label', { class: 'marcar' }, h('input', { type: 'checkbox', checked: E.agrupar, onchange: ev => { E.agrupar = ev.target.checked; desenhar(); } }), 'Agrupar por marca');
-  const marca = compras && seletorMarca('marcafila');
+  const marca = (compras || recebe()) && seletorMarca('marcafila');
   main.append(topo('Minha fila', filtro, marca && marca.el, agrupar), lista);
   desenhar = () => {
     if (!E.carregou) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Carregando…'));
-    const toda = minhaFila(), id = marca && marca.escolhida(L.porMarca(toda));
-    const fila = id ? toda.filter(f => L.idMarca(f.marca) === id) : toda;
-    if (!fila.length) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Nada pendente para o seu setor.'));
+    const toda = minhaFila(), chegando = recebe() ? L.porPrevisao(E.faltas.filter(aguardaChegar)) : [];
+    const id = marca && marca.escolhida(L.porMarca([...toda, ...chegando])), daMarca = f => !id || L.idMarca(f.marca) === id;
+    const fila = toda.filter(daMarca), esperando = chegando.filter(daMarca);
+    if (!fila.length && !esperando.length) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Nada pendente para o seu setor.'));
     const verificar = compras && E.agrupar ? fila.filter(f => f.etapa === 'previsao') : [];
     const outras = fila.filter(f => !verificar.includes(f));
     lista.replaceChildren(
@@ -432,28 +439,26 @@ function telaFila(main) {
             h('button', { onclick: () => copiar(L.listaDaMarca(g.nome, g.faltas)) }, 'Copiar lista'),
             g.faltas.length > 1 && h('button', { onclick: () => dialogoLote(g, g.faltas, 'previsao_informada') }, 'Mesma previsão para vários'))),
         h('div', { class: 'lista' }, g.faltas.map(cartao)))),
-      ...(outras.length ? [h('section', { class: 'grupo' }, verificar.length ? h('div', { class: 'topo' }, h('h2', null, 'Outras pendências')) : null, h('div', { class: 'lista' }, outras.map(cartao)))] : []));
+      ...(outras.length ? [h('section', { class: 'grupo' }, verificar.length || esperando.length ? h('div', { class: 'topo' }, h('h2', null, verificar.length ? 'Outras pendências' : `${ETAPAS.envio.nome} (${outras.length})`)) : null, h('div', { class: 'lista' }, outras.map(cartao)))] : []),
+      ...(esperando.length ? [h('section', { class: 'grupo', id: 'chegando' }, h('div', { class: 'topo' }, h('h2', null, `Aguardando chegada (${esperando.length})`)), h('div', { class: 'lista' }, esperando.map(f => cartao(f, ESPERA[f.etapa]))))] : []));
   };
   desenhar();
 }
 
 // ---------- Aguardando chegada (separação e compras) ----------
 function telaChegadas(main) {
-  // A separação vê também o que ainda não teve resposta, porque o produto pode chegar antes.
-  const etapas = ehCompras() ? ['chegada'] : ['previsao', 'cliente', 'chegada'];
-  const situacao = { previsao: 'Compras ainda não informou a previsão', cliente: 'Atendimento está consultando o cliente', chegada: 'O cliente está aguardando' };
   const lista = h('div');
   const marca = seletorMarca('marcachegada');
   main.append(topo('Aguardando chegada', marca.el), lista);
   desenhar = () => {
     if (!E.carregou) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Carregando…'));
-    const grupos = L.chegadasPorMarca(E.faltas.filter(f => etapas.includes(f.etapa) && !f.chegouEm)), id = marca.escolhida(grupos);
+    const grupos = L.chegadasPorMarca(E.faltas.filter(f => aguardaChegar(f) && (!ehCompras() || f.etapa === 'chegada'))), id = marca.escolhida(grupos);
     const vis = grupos.filter(g => !id || g.id === id);
     if (!vis.length) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Nenhum produto aguardando chegada.'));
     lista.replaceChildren(...vis.map(g => h('section', { class: 'grupo' },
       h('div', { class: 'topo' }, h('div', null, h('h2', null, g.nome),
         h('p', { class: 'suave' }, `${g.faltas.length} ${g.faltas.length === 1 ? 'pedido' : 'pedidos'} · ${g.unidades} un. · ${g.proxima ? `próxima previsão ${L.dataBR(g.proxima)}` : 'sem previsão'}`)), variasChegadas(g)),
-      h('div', { class: 'lista' }, g.faltas.map(f => cartao(f, situacao[f.etapa]))))));
+      h('div', { class: 'lista' }, g.faltas.map(f => cartao(f, ESPERA[f.etapa]))))));
   };
   desenhar();
 }

@@ -130,7 +130,10 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
 
   await agir(ate, '48210', 'Cliente aguarda', 'Refletor'); await agir(ate, '48222', 'Cliente aguarda'); await agir(ate, '48230', 'Não aguarda');
   await agir(ate, '48230', 'Devolução concluída'); ok('não aguarda, devolvido');
-  await ir(sep, 'Chegadas'); await cartao(sep, '48222').waitFor(); await cartao(sep, '48210', 'Refletor').waitFor();
+  // O que está para chegar aparece também na fila da separação, sem contar como tarefa.
+  await ir(sep, 'Minha fila'); const chegando = sep.locator('#chegando'); await chegando.getByText('Aguardando chegada (').waitFor(); await chegando.locator('article', { hasText: 'Nota 48222' }).waitFor(); await foto(sep, '32-fila-separacao');
+  const nFila = await chegando.locator('article').count(); await ir(sep, 'Chegadas'); await cartao(sep, '48222').waitFor(); assert.equal(await sep.locator('main article').count(), nFila);
+  await cartao(sep, '48210', 'Refletor').waitFor();
   assert.equal(await sep.getByRole('button', { name: 'Data mudou' }).count(), 0); await foto(sep, '13-chegadas'); await largura(sep, 'chegadas');
   assert.equal(await cartao(com, '48222').count(), 0); await ir(com, 'Chegadas');
   await agir(com, '48222', 'Data mudou', '', d => d.getByLabel('Data prevista').fill(dia(9)));
@@ -146,11 +149,14 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await agir(ate, '48210', 'Cliente informado'); await cartao(ate, '48210').waitFor({ state: 'detached' }); ok('atendimento é informado, avisa o cliente e finaliza');
 
   // O produto chega antes de compras responder: só envia depois de confirmar com o cliente.
+  await ir(sep, 'Minha fila'); await chegando.waitFor(); assert.equal(await sep.locator('#contador').isVisible(), false);
+  await sep.getByLabel('Marca').selectOption({ label: 'Vortex (1)' }); assert.equal(await sep.locator('main article').count(), 1); await sep.getByLabel('Marca').selectOption(''); ok('separação informa a chegada pela própria fila, com filtro de marca');
   const cedoNota = cartao(sep, '48250'); await cedoNota.getByText('Compras ainda não informou').waitFor();
   assert.equal(await cedoNota.getByRole('button', { name: 'Chegou e foi enviado' }).count(), 0);
   await agir(sep, '48250', 'Produto chegou'); await cedoNota.waitFor({ state: 'detached' }); await cartao(com, '48250').waitFor({ state: 'detached' });
   await cartao(ate, '48250').getByText('O produto já chegou').waitFor(); assert.equal(await cartao(ate, '48250').getByRole('button', { name: 'Cliente aguarda' }).count(), 0); await foto(ate, '15-solicitar-envio');
-  await agir(ate, '48250', 'Solicitar envio'); await ir(sep, 'Minha fila'); await agir(sep, '48250', 'Pedido enviado');
+  await agir(ate, '48250', 'Solicitar envio'); await sep.getByText('Separar e enviar (1)').waitFor(); assert.equal(await sep.locator('#contador').textContent(), '1'); await foto(sep, '33-fila-separacao-tarefa'); await largura(sep, 'fila da separação');
+  const sobra = await sep.evaluate(() => { const n = document.querySelector('nav'), c = document.getElementById('contador'), t = c.textContent; c.textContent = '28'; const s = n.scrollWidth - n.clientWidth; c.textContent = t; return s; }); assert.ok(sobra <= 0, 'abas cortadas no celular: ' + sobra); await agir(sep, '48250', 'Pedido enviado');
   await agir(ate, '48250', 'Cliente informado'); ok('chegou antes: atendimento confirma, solicita o envio e finaliza');
 
   // Duas pessoas na mesma falta: a segunda é recusada.
@@ -172,6 +178,8 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await adm.locator('dialog').getByLabel('SKU').fill('66001'); await adm.locator('dialog').getByRole('button', { name: 'Salvar produto' }).click();
   await visivel(adm, 'Produtos cadastrados: 9'); await adm.getByText('Digitados à mão').waitFor({ state: 'hidden' });
   await ir(sep, 'Nova falta'); await sep.getByLabel('Produto', { exact: true }).first().fill('suporte'); await sep.locator('.sugestoes').getByText('66001').waitFor(); ok('digitado à mão vira produto e já aparece para a separação');
+  // A administração vê a fila da separação do mesmo jeito.
+  await ir(adm, 'Minha fila'); await adm.getByLabel('Setor').selectOption('separacao'); await adm.locator('#chegando article').first().waitFor(); await adm.getByLabel('Setor').selectOption(''); assert.equal(await adm.locator('#chegando').count(), 0);
   // Logística: consulta e comenta, pelo número da nota, inclusive as encerradas.
   const log = await pessoa(); await entrar(log, 'lia', 'senha-lia'); await log.getByLabel('Número da nota').waitFor();
   assert.deepEqual(await log.locator('nav button').allTextContents(), ['Consultar nota']);
