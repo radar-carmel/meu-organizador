@@ -27,7 +27,7 @@ service cloud.firestore {
       // O admin não pode desativar nem rebaixar a própria conta por engano.
       allow create, update: if admin() && request.auth.uid != uid
         && texto(request.resource.data.nome, 1, 60)
-        && request.resource.data.setor in ['separacao', 'compras', 'atendimento', 'logistica', 'geral']
+        && request.resource.data.setor in ['separacao', 'compras', 'compras_epi', 'atendimento', 'logistica', 'geral']
         && request.resource.data.admin is bool
         && request.resource.data.ativo is bool;
       allow delete: if false;
@@ -65,6 +65,8 @@ service cloud.firestore {
           'cliente_avisado':     ['atendimento', 'avisar', 'finalizado', ['aberta', 'fechadaEm']]
         };
       }
+      // Há dois setores de compras: EPI e o restante.
+      function setorCompras(o) { return o.get('epi', false) == true ? 'compras_epi' : 'compras'; }
       function fechou(n) { return n.aberta == false && n.fechadaEm == request.time; }
       function extras(acao, n, o) {
         return acao in ['cliente_nao_aguarda', 'enviado']
@@ -87,12 +89,14 @@ service cloud.firestore {
         return p.ativo == true && o.aberta == true && n.versao == o.versao + 1 && (
           // A logística só consulta.
           (acao == 'comentario' && p.setor != 'logistica' && campos.hasOnly(['versao']))
+          || (acao == 'compras_trocada' && (p.admin == true || p.setor == setorCompras(o))
+            && campos.hasOnly(['versao', 'epi']) && n.epi is bool && n.epi != o.get('epi', false))
           || (acao == 'anulada' && p.admin == true && n.etapa == 'anulada' && n.etapaDesde == request.time
             && campos.hasOnly(['etapa', 'etapaDesde', 'versao', 'aberta', 'fechadaEm']) && fechou(n))
           || (acao in passos() && passoValido(passos()[acao], acao, n, o, p, campos)));
       }
       function passoValido(r, acao, n, o, p, campos) {
-        return (p.admin == true || p.setor == r[0]) && (o.etapa == r[1] || (acao == 'chegou_antes' && o.etapa == 'previsao')) && n.etapa == r[2]
+        return (p.admin == true || p.setor == (r[0] == 'compras' ? setorCompras(o) : r[0])) && (o.etapa == r[1] || (acao == 'chegou_antes' && o.etapa == 'previsao')) && n.etapa == r[2]
           && n.etapaDesde == request.time
           && campos.hasOnly(r[3].concat(['etapa', 'etapaDesde', 'versao']))
           && extras(acao, n, o);
@@ -103,7 +107,8 @@ service cloud.firestore {
       allow create: if doSetor('separacao')
         && novo().keys().hasOnly(['nota', 'sku', 'produto', 'marca', 'quantidade', 'observacao', 'foraCatalogo',
              'etapa', 'aberta', 'etapaDesde', 'versao', 'criadoPor', 'criadoNome', 'criadoEm',
-             'previsao', 'primeiraPrevisao', 'respondidaEm', 'chegouEm'])
+             'previsao', 'primeiraPrevisao', 'respondidaEm', 'chegouEm', 'epi'])
+        && novo().get('epi', false) is bool
         && texto(novo().nota, 1, 30) && texto(novo().sku, 0, 60)
         && texto(novo().produto, 1, 200) && texto(novo().marca, 0, 80)
         && texto(novo().observacao, 0, 500)
@@ -144,7 +149,7 @@ service cloud.firestore {
       function m() { return request.resource.data; }
       function f() { return getAfter(/databases/$(database)/documents/faltas/$(m().ultimaFalta)).data; }
       allow read: if ativo();
-      allow create, update: if (doSetor('compras') || doSetor('separacao'))
+      allow create, update: if (doSetor('compras') || doSetor('compras_epi') || doSetor('separacao'))
         && m().keys().hasOnly(['nome', 'chegadas', 'somaDias', 'comPrevisao', 'atrasos', 'somaAtraso', 'ultimaFalta'])
         && m().chegadas == (resource == null ? 0 : resource.data.chegadas) + 1
         && m().somaDias is number && m().somaDias >= (resource == null ? 0 : resource.data.somaDias)

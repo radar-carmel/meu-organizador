@@ -58,12 +58,12 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await visivel(adm, 'Produtos cadastrados: 8'); ok('produto manual, segunda planilha soma, remover');
 
   await ir(adm, 'Equipe');
-  for (const [n, us, s] of [['Rafael', 'rafael', 'separacao'], ['Bianca', 'bianca', 'compras'], ['Marcos', 'marcos', 'atendimento'], ['Lia', 'lia', 'logistica']]) {
+  for (const [n, us, s] of [['Rafael', 'rafael', 'separacao'], ['Bianca', 'bianca', 'compras'], ['Marcos', 'marcos', 'atendimento'], ['Lia', 'lia', 'logistica'], ['Eva', 'eva', 'compras_epi']]) {
     await adm.getByRole('button', { name: 'Novo acesso' }).click();
     const d = adm.locator('dialog'); await d.getByLabel('Nome').fill(n); await d.getByLabel('Usuário').fill(us); await d.getByLabel('Senha').fill('senha-' + us); await d.getByLabel('Setor').selectOption(s);
     await d.getByRole('button', { name: 'Criar acesso' }).click(); await d.waitFor({ state: 'detached' });
   }
-  await visivel(adm, 'marcos · Atendimento'); await foto(adm, '09-equipe'); ok('quatro acessos criados sem derrubar a administração');
+  await visivel(adm, 'marcos · Atendimento'); await foto(adm, '09-equipe'); ok('cinco acessos criados sem derrubar a administração');
 
   const sep = await pessoa(390, 844), com = await pessoa(), ate = await pessoa(390, 844);
   await Promise.all([entrar(sep, 'rafael', 'senha-rafael'), entrar(com, 'Bianca', 'senha-bianca'), entrar(ate, 'marcos', 'senha-marcos')]);
@@ -168,6 +168,16 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await agir(com, '48240', 'Informar previsão', '', d => d.locator('input[type=date]').fill(dia(5))); await visivel(log, 'Atendimento está consultando o cliente');
   await log.setViewportSize({ width: 390, height: 844 }); await buscar('48210'); await visivel(log, '2 produtos registrados'); await largura(log, 'consulta'); await foto(log, '17-consulta-celular');
   await log.context().setOffline(true); await buscar('77777'); await visivel(log, 'Não foi possível buscar'); await log.context().close(); ok('logística consulta a nota ao vivo e não altera nada');
+  // Compras em dois setores, separados pela marca.
+  await ir(adm, 'Produtos'); await adm.locator('.escolhas').getByLabel('Fixbem').check(); await foto(adm, '18-marcas-epi');
+  await adm.getByRole('button', { name: 'Salvar marcas de EPI' }).click(); await visivel(adm, '1 falta aberta mudou de setor');
+  const eva = await pessoa(); await entrar(eva, 'eva', 'senha-eva'); await visivel(eva, 'Nada pendente');
+  await registrar('48260', [['suporte', 4]]); await cartao(eva, '48260').waitFor(); await foto(eva, '19-compras-epi');
+  await ir(eva, 'Painel geral'); assert.equal(await eva.locator('.coluna .cartao').count(), 2); await ir(eva, 'Minha fila');
+  assert.equal(await cartao(com, '48260').count(), 0); await ir(com, 'Painel geral'); assert.equal(await com.locator('main').getByText(/Nota 482[46]0/).count(), 0); await ir(com, 'Minha fila');
+  await agir(eva, '48260', 'Enviar para Compras geral'); await cartao(com, '48260').waitFor(); await cartao(eva, '48260').waitFor({ state: 'detached' });
+  await agir(com, '48260', 'Enviar para Compras EPI'); await cartao(eva, '48260').waitFor(); await cartao(com, '48260').waitFor({ state: 'detached' });
+  await agir(eva, '48260', 'Informar previsão', '', d => d.getByLabel('Sem previsão').check()); await ir(ate, 'Minha fila'); await cartao(ate, '48260').waitFor(); await eva.context().close(); ok('compras EPI e geral separadas, com troca de setor');
   await ir(adm, 'Resumo'); await visivel(adm, 'Marcas que mais faltam'); await foto(adm, '11-resumo'); await largura(adm, 'resumo');
   const [baixa] = await Promise.all([adm.waitForEvent('download'), adm.getByRole('button', { name: 'Baixar cópia' }).click()]);
   assert.match(fs.readFileSync(await baixa.path(), 'utf8'), /"48210";"00101"/); ok('painel, resumo e cópia CSV');

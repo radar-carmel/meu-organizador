@@ -1,7 +1,7 @@
 # meu-organizador
 
 - `organizador.html`: organizador pessoal.
-- `faltas/`: painel de faltas de estoque (separação, compras, atendimento e logística, que só consulta notas).
+- `faltas/`: painel de faltas de estoque (separação, compras geral, compras EPI, atendimento e logística, que só consulta notas).
 
 ## Painel de faltas: como colocar no ar
 
@@ -35,6 +35,7 @@ O GitHub Pages publica a branch configurada em Settings > Pages. O painel fica n
 ### 5. Começar a usar
 1. Entre com o e-mail de administração.
 2. **Produtos**: cadastre um a um em "Novo produto" ou importe um CSV com SKU, Nome e Marca (sem custo nem preço). Cada importação soma à lista; nada é apagado. O que a separação digitar à mão aparece ali para você cadastrar com um toque.
+   Ainda em **Produtos**, assinale as **Marcas de EPI**: as faltas delas vão para Compras EPI, e as outras para Compras geral.
 3. **Equipe**: crie os acessos. Um por pessoa é melhor, porque o histórico mostra quem fez.
 4. Teste com uma falta de cada tipo, usando dois aparelhos, antes de deixar o grupo.
 

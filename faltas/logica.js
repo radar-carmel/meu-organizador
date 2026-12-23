@@ -1,6 +1,6 @@
 // Regras e cálculos sem tela nem banco, para poderem ser testados sozinhos.
 
-export const SETORES = { separacao: 'Separação', compras: 'Compras', atendimento: 'Atendimento', logistica: 'Logística', geral: 'Geral' };
+export const SETORES = { separacao: 'Separação', compras: 'Compras geral', compras_epi: 'Compras EPI', atendimento: 'Atendimento', logistica: 'Logística', geral: 'Geral' };
 
 export const ETAPAS = {
   previsao:   { nome: 'Verificar previsão', setor: 'compras', aberta: true },
@@ -14,6 +14,10 @@ export const ETAPAS = {
   anulada:    { nome: 'Anulada', aberta: false }
 };
 export const ABERTAS = Object.keys(ETAPAS).filter(e => ETAPAS[e].aberta);
+
+// Compras tem dois setores; a falta marcada como EPI é do segundo.
+export const setorCompras = f => f.epi ? 'compras_epi' : 'compras';
+export const setorDe = (f, etapa = f.etapa) => ETAPAS[etapa]?.setor === 'compras' ? setorCompras(f) : ETAPAS[etapa]?.setor;
 
 export const ACOES = {
   criada:              { feito: 'registrou a falta' },
@@ -29,6 +33,7 @@ export const ACOES = {
   cliente_avisado:     { de: 'avisar', para: 'finalizado', botao: 'Cliente informado', feito: 'informou o cliente do envio' },
   devolvido:           { de: 'devolucao', para: 'cancelado', botao: 'Devolução concluída', feito: 'concluiu a devolução' },
   anulada:             { para: 'anulada', botao: 'Anular registro', feito: 'anulou o registro' },
+  compras_trocada:     { feito: 'enviou para o outro setor de compras' },
   comentario:          { feito: 'comentou' }
 };
 

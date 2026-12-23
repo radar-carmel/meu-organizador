@@ -8,6 +8,7 @@ const PERFIS = {
   sep: { nome: 'Sep', setor: 'separacao', admin: false, ativo: true },
   com: { nome: 'Com', setor: 'compras', admin: false, ativo: true },
   ate: { nome: 'Ate', setor: 'atendimento', admin: false, ativo: true },
+  epi: { nome: 'Epi', setor: 'compras_epi', admin: false, ativo: true },
   log: { nome: 'Log', setor: 'logistica', admin: false, ativo: true },
   adm: { nome: 'Adm', setor: 'geral', admin: true, ativo: true },
   ina: { nome: 'Ina', setor: 'compras', admin: false, ativo: false }
@@ -32,6 +33,7 @@ beforeEach(async () => {
 const semear = (etapa, extra) => env.withSecurityRulesDisabled(async c => {
   await setDoc(doc(c.firestore(), 'faltas/f'), { ...base, criadoEm: passado, etapaDesde: passado, etapa, ...extra });
   await setDoc(doc(c.firestore(), 'faltas/f/historico/1'), { versao: 1 });
+  await deleteDoc(doc(c.firestore(), 'faltas/f/historico/2'));
 });
 function criar(u, d = {}, hd = {}) {
   const db = como(u), b = writeBatch(db);
@@ -116,6 +118,28 @@ for (const [dono, acao, de, para, d] of PASSOS) test(`passo ${acao} de ${de}`, a
   await assertFails(passo(dono, acao, de, para, d, { nome: 'Outro' }));          // finge ser outra pessoa
   await assertSucceeds(passo(dono, acao, de, para, d));
   await assertFails(passo(dono, acao, de, para, d));                             // repetição, versão velha
+});
+test('compras: EPI e geral só agem no que é seu, e podem trocar', async () => {
+  const d = { ...prev, respondidaEm: agora };
+  const trocar = (u, epi, extra, hd) => passo(u, 'compras_trocada', 'previsao', 'previsao', { etapaDesde: passado, epi, ...extra }, hd);
+  await semear('previsao'); await assertFails(passo('epi', 'previsao_informada', 'previsao', 'cliente', d));
+  for (const u of ['epi', 'sep', 'ate', 'log', 'ina']) await assertFails(trocar(u, true));
+  await assertFails(trocar('com', false)); await assertFails(trocar('com', 'sim')); await assertFails(trocar('com', true, { nota: '9' })); await assertFails(trocar('com', true, {}, null));
+  await assertSucceeds(trocar('com', true));
+  await semear('previsao', { epi: true });
+  await assertFails(passo('com', 'previsao_informada', 'previsao', 'cliente', d)); await assertFails(trocar('com', false));
+  await assertSucceeds(passo('epi', 'previsao_informada', 'previsao', 'cliente', d));
+  await semear('previsao', { epi: true }); await assertSucceeds(trocar('epi', false));
+  await semear('chegada', { epi: true }); await assertFails(passo('com', 'chegou', 'chegada', 'envio', { chegouEm: agora }));
+  await assertSucceeds(passo('epi', 'chegou', 'chegada', 'envio', { chegouEm: agora }));
+  await semear('envio'); await assertSucceeds(passo('adm', 'compras_trocada', 'envio', 'envio', { etapaDesde: passado, epi: true }));
+  await assertSucceeds(criar('sep', { epi: true }));
+  await env.clearFirestore();
+});
+test('criar falta: EPI precisa ser verdadeiro ou falso', async () => { await assertFails(criar('sep', { epi: 'sim' })); });
+test('marcas de EPI: só a administração grava', async () => {
+  for (const u of ['epi', 'com', 'sep']) await assertFails(setDoc(doc(como(u), 'config/epi'), { marcas: ['X'] }));
+  await assertSucceeds(setDoc(doc(como('adm'), 'config/epi'), { marcas: ['X'] }));
 });
 test('envio só é solicitado com o produto na casa; aguardar, só sem ele', async () => {
   await semear('cliente');

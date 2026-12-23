@@ -61,6 +61,12 @@ test('situação explicada para a logística em todas as etapas', () => {
   assert.match(L.situacao({ etapa: 'chegada', previsao: '2026-12-30' }), /30\/12\/2026/);
   assert.match(L.situacao({ etapa: 'cliente', previsao: null, chegouEm: new Date() }), /chegou/);
 });
+test('setor de compras depende de ser EPI', () => {
+  assert.equal(L.setorDe({ etapa: 'previsao' }), 'compras');
+  assert.equal(L.setorDe({ etapa: 'chegada', epi: true }), 'compras_epi');
+  assert.equal(L.setorDe({ etapa: 'cliente', epi: true }), 'atendimento');
+  assert.equal(L.setorDe({ etapa: 'cliente', epi: true }, 'chegada'), 'compras_epi');
+});
 test('ações mudam quando o produto já chegou', () => {
   const ids = f => L.acoesDa(f).map(a => a[0]);
   assert.deepEqual(ids({ etapa: 'cliente' }), ['chegou_antes', 'cliente_aguarda', 'cliente_nao_aguarda']);

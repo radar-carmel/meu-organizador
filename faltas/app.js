@@ -160,7 +160,7 @@ function assinar() {
   E.carregou = false; E.produtosProntos = false;
   if (soConsulta()) return; // a logística busca uma nota por vez
   paradas.push(onSnapshot(query(collection(db, 'faltas'), where('aberta', '==', true)), s => {
-    E.faltas = s.docs.map(lerFalta).sort((a, b) => a.etapaDesde - b.etapaDesde);
+    E.faltas = s.docs.map(lerFalta).filter(visivel).sort((a, b) => a.etapaDesde - b.etapaDesde);
     E.carregou = true;
     contar(); desenhar();
   }, e => avisar(traduzir(e), true)));
@@ -172,10 +172,12 @@ function assinar() {
 }
 
 const soConsulta = () => E.perfil.setor === 'logistica' && !E.perfil.admin;
-const pode = a => E.perfil.admin || (a.setor || ETAPAS[a.de]?.setor) === E.perfil.setor;
+const ehCompras = () => !E.perfil.admin && ['compras', 'compras_epi'].includes(E.perfil.setor);
+const visivel = f => !ehCompras() || L.setorCompras(f) === E.perfil.setor; // cada compras só vê o que é seu
+const pode = (a, f) => E.perfil.admin || (a.setor || L.setorDe(f, a.de)) === E.perfil.setor;
 const minhaFila = () => E.faltas.filter(f => {
   if (!exigeAcao(f)) return false;
-  const setor = ETAPAS[f.etapa]?.setor;
+  const setor = L.setorDe(f);
   return E.perfil.admin ? !E.setorFila || setor === E.setorFila : setor === E.perfil.setor;
 });
 // "Aguardando chegada" só vira tarefa quando a data chega.
@@ -226,10 +228,13 @@ const historico = (versao, acao, de, para, detalhe) => ({
   usuario: E.perfil.uid, nome: E.perfil.nome, criadoEm: serverTimestamp()
 });
 
+const marcasEpi = s => s.data()?.marcas || [];
 function criarFalta(nota, item) {
   const ref = doc(collection(db, 'faltas'));
   return runTransaction(db, async tx => {
+    const epi = item.marca && marcasEpi(await tx.get(doc(db, 'config', 'epi'))).some(m => L.idMarca(m) === L.idMarca(item.marca));
     tx.set(ref, {
+      ...(epi ? { epi: true } : {}),
       nota, sku: item.sku, produto: item.nome, marca: item.marca, quantidade: item.quantidade,
       observacao: item.observacao, foraCatalogo: item.foraCatalogo,
       etapa: 'previsao', aberta: true, versao: 1, etapaDesde: serverTimestamp(),
@@ -261,7 +266,8 @@ function mudar(falta, acao, { previsao = null, detalhe = '' } = {}) {
       }];
       novo.chegouEm = serverTimestamp();
     }
-    if (acao !== 'comentario') { novo.etapa = para; novo.etapaDesde = serverTimestamp(); }
+    if (acao === 'compras_trocada') { novo.epi = !f.epi; detalhe = [SETORES[L.setorCompras(novo)], detalhe].filter(Boolean).join('. '); }
+    else if (acao !== 'comentario') { novo.etapa = para; novo.etapaDesde = serverTimestamp(); }
     if (acao === 'previsao_informada' || acao === 'previsao_alterada') {
       novo.previsao = previsao;
       novo.primeiraPrevisao = f.primeiraPrevisao || previsao;
@@ -323,10 +329,10 @@ const etiquetaTempo = f => {
 const mesmaNota = f => E.faltas.filter(x => x.nota === f.nota && x.id !== f.id).length;
 
 function resumoCartao(f, situacao) {
-  const outras = mesmaNota(f);
+  const outras = mesmaNota(f), epi = f.epi && !ehCompras() && 'EPI';
   return [h('div', { class: 'cab' }, h('span', { class: 'nota' }, `Nota ${f.nota}`), etiquetaTempo(f)), h('div', { class: 'meio' },
     h('div', null, h('div', { class: 'produto' }, f.produto),
-      h('small', null, [f.sku && `SKU ${f.sku}`, f.marca, `${f.quantidade} un.`].filter(Boolean).join(' · '))),
+      h('small', null, [f.sku && `SKU ${f.sku}`, f.marca, epi, `${f.quantidade} un.`].filter(Boolean).join(' · '))),
     (f.etapa === 'cliente') && f.chegouEm && h('div', { class: 'escolhido' }, 'O produto já chegou. Confirme com o cliente e solicite o envio.'),
     (f.etapa === 'cliente') && !f.chegouEm && h('div', null, 'Previsão: ', h('strong', null, L.dataBR(f.previsao))),
     (f.etapa === 'avisar') && h('div', { class: 'escolhido' }, 'Pedido enviado. Falta informar o cliente.'),
@@ -334,18 +340,20 @@ function resumoCartao(f, situacao) {
     typeof situacao === 'string' && h('small', null, situacao))];
 }
 function botoes(f) {
-  return L.acoesDa(f).filter(([, a]) => pode(a)).map(([id, a], i) =>
+  return L.acoesDa(f).filter(([, a]) => pode(a, f)).map(([id, a], i) =>
     h('button', { class: i === 0 ? 'forte' : '', onclick: () => dialogoAcao(f, id) }, a.botao));
 }
+const outroCompras = f => SETORES[L.setorCompras({ epi: !f.epi })];
+const botaoTroca = f => (E.perfil.admin || ehCompras()) && h('button', { onclick: () => dialogoTroca(f) }, `Enviar para ${outroCompras(f)}`);
 const cartao = (f, situacao) => h('article', { class: 'cartao' }, resumoCartao(f, situacao),
-  h('div', { class: 'fim' }, botoes(f), h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')));
+  h('div', { class: 'fim' }, botoes(f), f.etapa === 'previsao' && botaoTroca(f), h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')));
 
 // ---------- Minha fila ----------
 function telaFila(main) {
-  const compras = E.perfil.setor === 'compras' || E.perfil.admin;
+  const compras = ehCompras() || E.perfil.admin;
   const lista = h('div');
   const filtro = E.perfil.admin && h('select', { 'aria-label': 'Setor', onchange: ev => { E.setorFila = ev.target.value; contar(); desenhar(); } },
-    h('option', { value: '' }, 'Todos os setores'), ['separacao', 'compras', 'atendimento'].map(s => h('option', { value: s, selected: s === E.setorFila }, SETORES[s])));
+    h('option', { value: '' }, 'Todos os setores'), ['separacao', 'compras', 'compras_epi', 'atendimento'].map(s => h('option', { value: s, selected: s === E.setorFila }, SETORES[s])));
   const agrupar = compras && h('label', { class: 'marcar' }, h('input', { type: 'checkbox', checked: E.agrupar, onchange: ev => { E.agrupar = ev.target.checked; desenhar(); } }), 'Agrupar por marca');
   main.append(topo('Minha fila', filtro, agrupar), lista);
   desenhar = () => {
@@ -369,7 +377,7 @@ function telaFila(main) {
 // ---------- Aguardando chegada (separação e compras) ----------
 function telaChegadas(main) {
   // A separação vê também o que ainda não teve resposta, porque o produto pode chegar antes.
-  const etapas = E.perfil.setor === 'compras' && !E.perfil.admin ? ['chegada'] : ['previsao', 'cliente', 'chegada'];
+  const etapas = ehCompras() ? ['chegada'] : ['previsao', 'cliente', 'chegada'];
   const situacao = { previsao: 'Compras ainda não informou a previsão', cliente: 'Atendimento está consultando o cliente', chegada: 'O cliente está aguardando' };
   const lista = h('div');
   const filtro = h('select', { id: 'marcachegada', 'aria-label': 'Marca', onchange: () => desenhar() });
@@ -436,12 +444,12 @@ function telaPainel(main) {
   const mais = h('button', { onclick: ev => executar(ev.target, async () => {
     const s = await getDocs(query(collection(db, 'faltas'), orderBy('fechadaEm', 'desc'), ...(ultimo ? [startAfter(ultimo)] : []), limit(30)));
     ultimo = s.docs.at(-1) || ultimo;
-    antigas.append(...s.docs.map(lerFalta).map(f => h('article', { class: 'cartao' },
+    antigas.append(...s.docs.map(lerFalta).filter(visivel).map(f => h('article', { class: 'cartao' },
       h('div', { class: 'cab' }, h('span', { class: 'nota' }, `Nota ${f.nota}`), h('span', { class: 'tempo' }, ETAPAS[f.etapa].nome)),
       h('div', { class: 'produto' }, f.produto), h('small', null, [f.marca, `${f.quantidade} un.`, f.fechadaEm.toLocaleDateString('pt-BR')].filter(Boolean).join(' · ')),
       h('div', { class: 'fim' }, h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')))));
     if (s.size < 30) mais.hidden = true;
-    if (!antigas.children.length) avisar('Ainda não há faltas encerradas.');
+    if (!antigas.children.length) avisar(mais.hidden ? 'Ainda não há faltas encerradas.' : 'Nenhuma entre as mais recentes. Clique de novo para ver as anteriores.');
   }) }, 'Ver encerradas');
   main.append(topo('Painel geral'), h('div', { class: 'filtros' }, busca, marcas), abas, quadro,
     h('section', { class: 'grupo' }, h('div', { class: 'topo' }, h('h2', null, 'Encerradas'), mais), antigas));
@@ -456,7 +464,7 @@ function telaPainel(main) {
     const de = Object.fromEntries(ABERTAS.map(e => [e, vis.filter(f => f.etapa === e)]));
     abas.replaceChildren(...ABERTAS.map(e => h('button', { 'aria-pressed': String(e === E.aba), onclick: () => { E.aba = e; desenhar(); } }, `${ETAPAS[e].nome} (${de[e].length})`)));
     quadro.replaceChildren(...ABERTAS.map(e => h('section', { class: 'coluna' + (e === E.aba ? ' ativa' : '') },
-      h('div', null, h('h2', null, `${ETAPAS[e].nome} (${de[e].length})`), h('small', null, SETORES[ETAPAS[e].setor])),
+      h('div', null, h('h2', null, `${ETAPAS[e].nome} (${de[e].length})`), h('small', null, ETAPAS[e].setor !== 'compras' ? SETORES[ETAPAS[e].setor] : ehCompras() ? SETORES[E.perfil.setor] : 'Compras')),
       de[e].map(f => h('button', { class: 'cartao', onclick: () => dialogoDetalhe(f) }, resumoCartao(f))),
       !de[e].length && h('small', null, 'Nenhuma'))));
   };
@@ -571,11 +579,20 @@ function dialogoAcao(f, acao) {
     h('p', null, h('strong', null, `Nota ${f.nota}`), h('br'), `${f.produto} · ${f.quantidade} un.`),
     (comData || (f.etapa === 'cliente' && !f.chegouEm)) && prazo(f.marca), prev && prev.el,
     campo('Observação, se precisar (não escreva dados do cliente)', obs),
-    h('small', null, ETAPAS[ACOES[acao].para].aberta ? `Vai para: ${SETORES[ETAPAS[ACOES[acao].para].setor]}, em "${ETAPAS[ACOES[acao].para].nome}".` : 'Esta falta será encerrada.')
+    h('small', null, ETAPAS[ACOES[acao].para].aberta ? `Vai para: ${SETORES[L.setorDe(f, ACOES[acao].para)]}, em "${ETAPAS[ACOES[acao].para].nome}".` : 'Esta falta será encerrada.')
   ], 'Confirmar', async () => {
     await mudar(f, acao, { previsao: prev ? prev.ler() : null, detalhe: obs.value.trim() });
     avisar('Registrado.');
   });
+}
+
+function dialogoTroca(f) {
+  const obs = h('textarea', { maxlength: 400, rows: 2 }), para = outroCompras(f);
+  formulario(`Enviar para ${para}`, [
+    h('p', null, h('strong', null, `Nota ${f.nota}`), h('br'), `${f.produto} · ${f.quantidade} un.`),
+    campo('Observação, se precisar (não escreva dados do cliente)', obs),
+    h('small', null, `A falta sai de ${SETORES[L.setorCompras(f)]} e passa para ${para}, na mesma etapa.`)
+  ], 'Confirmar', async () => { await mudar(f, 'compras_trocada', { detalhe: obs.value.trim() }); avisar(`Enviada para ${para}.`); });
 }
 
 function dialogoLote(g) {
@@ -602,7 +619,7 @@ function dialogoDetalhe(f) {
       .filter(x => x[1] !== '').map(([a, b]) => [h('dt', null, a), h('dd', null, String(b))])),
     f.foraCatalogo && h('div', null, h('span', { class: 'selo' }, 'Produto fora do catálogo')),
     prazo(f.marca),
-    h('div', { class: 'linha' }, botoes(f).map(b => { b.addEventListener('click', () => d.close()); return b; })),
+    h('div', { class: 'linha' }, [...botoes(f), f.aberta && botaoTroca(f)].filter(Boolean).map(b => { b.addEventListener('click', () => d.close()); return b; })),
     h('h3', null, 'Histórico'), lista,
     f.aberta && !soConsulta() && h('form', { class: 'comentar', onsubmit: ev => {
       ev.preventDefault();
@@ -625,8 +642,8 @@ function telaResumo(main) {
   const corpo = h('div'); let faltas = [];
   const baixar = h('button', { onclick: () => {
     const dt = d => d ? d.toLocaleString('pt-BR') : '';
-    const csv = L.paraCSV([['Nota', 'SKU', 'Produto', 'Marca', 'Quantidade', 'Etapa', 'Registrada em', 'Registrada por', 'Compras respondeu em', 'Primeira previsão', 'Previsão atual', 'Chegou em', 'Encerrada em', 'Observação'],
-      ...faltas.map(f => [f.nota, f.sku, f.produto, f.marca, f.quantidade, ETAPAS[f.etapa].nome, dt(f.criadoEm), f.criadoNome, dt(f.respondidaEm), f.primeiraPrevisao ? L.dataBR(f.primeiraPrevisao) : '', f.previsao ? L.dataBR(f.previsao) : '', dt(f.chegouEm), dt(f.fechadaEm), f.observacao])]);
+    const csv = L.paraCSV([['Nota', 'SKU', 'Produto', 'Marca', 'Quantidade', 'Etapa', 'Registrada em', 'Registrada por', 'Compras respondeu em', 'Primeira previsão', 'Previsão atual', 'Chegou em', 'Encerrada em', 'Observação', 'Setor de compras'],
+      ...faltas.map(f => [f.nota, f.sku, f.produto, f.marca, f.quantidade, ETAPAS[f.etapa].nome, dt(f.criadoEm), f.criadoNome, dt(f.respondidaEm), f.primeiraPrevisao ? L.dataBR(f.primeiraPrevisao) : '', f.previsao ? L.dataBR(f.previsao) : '', dt(f.chegouEm), dt(f.fechadaEm), f.observacao, SETORES[L.setorCompras(f)]])]);
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     h('a', { href: url, download: `faltas-${L.dataLocal(new Date())}.csv` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -657,7 +674,7 @@ function telaResumo(main) {
       numero(E.faltas.length, 'abertas agora'), numero(paradas, 'atrasadas agora'), numero(r.total, 'registradas no período'),
       numero(r.respostaMedia == null ? 'sem dados' : `${r.respostaMedia.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`, 'resposta de compras, em horas de expediente'),
       numero(r.cancelamentos == null ? 'sem dados' : `${Math.round(100 * r.cancelamentos)}%`, 'das encerradas foram canceladas')),
-      barras('Abertas agora, por setor', ['separacao', 'compras', 'atendimento'].map(s => [SETORES[s], E.faltas.filter(f => ETAPAS[f.etapa].setor === s).length]), v => v),
+      barras('Abertas agora, por setor', ['separacao', 'compras', 'compras_epi', 'atendimento'].map(s => [SETORES[s], E.faltas.filter(f => L.setorDe(f) === s).length]), v => v),
       h('div', { class: 'duas' },
         barras('Marcas que mais faltam', r.marcas.map(x => [x.nome, x.faltas, extra(x)]), v => pl(v, 'falta', 'faltas')),
         barras('Produtos que mais faltam', r.produtos.map(x => [x.nome, x.faltas, pl(x.unidades, 'unidade', 'unidades')]), v => pl(v, 'falta', 'faltas'))));
@@ -702,7 +719,31 @@ function dialogoProduto(p, novo) {
 }
 
 function telaProdutos(main) {
-  const situacao = h('p'), fora = h('section', { class: 'grupo' }), previa = h('div'), achados = h('div');
+  const situacao = h('p'), fora = h('section', { class: 'grupo' }), previa = h('div'), achados = h('div'), epi = h('div', { class: 'escolhas' });
+  // Marcas de EPI: a falta vai para Compras EPI; as outras, para Compras geral.
+  let salvas = null; // marcas já gravadas como EPI
+  const caixas = new Map();
+  const salvarEpi = h('button', { class: 'forte', onclick: ev => executar(ev.target, async () => {
+    const marcadas = [...caixas.values()].filter(x => x.el.checked).map(x => x.nome);
+    const eram = new Set(salvas.map(L.idMarca)), sao = new Set(marcadas.map(L.idMarca));
+    const trocar = E.faltas.filter(f => { const m = L.idMarca(f.marca); return f.marca && eram.has(m) !== sao.has(m) && !!f.epi !== sao.has(m); });
+    const r = await Promise.allSettled(trocar.map(f => mudar(f, 'compras_trocada')));
+    const falha = r.find(x => x.status === 'rejected');
+    if (falha) throw falha.reason;
+    await setDoc(doc(db, 'config', 'epi'), { marcas: marcadas });
+    avisar(trocar.length ? `Marcas salvas. ${trocar.length} ${trocar.length === 1 ? 'falta aberta mudou' : 'faltas abertas mudaram'} de setor.` : 'Marcas salvas.');
+  }) }, 'Salvar marcas de EPI');
+  function listarEpi() {
+    if (!salvas) return;
+    const nomes = new Map([...salvas, ...marcasAtuais(), ...E.faltas.map(f => f.marca).filter(Boolean)].map(m => [L.idMarca(m), m])), ids = new Set(salvas.map(L.idMarca));
+    for (const [id, nome] of nomes) if (!caixas.has(id)) caixas.set(id, { nome, el: h('input', { type: 'checkbox', checked: ids.has(id) }) });
+    if (epi.children.length !== caixas.size) epi.replaceChildren(...[...caixas.values()].sort((a, b) => a.nome.localeCompare(b.nome)).map(x => h('label', { class: 'marcar' }, x.el, x.nome)));
+    salvarEpi.hidden = !caixas.size;
+  }
+  pararTela = onSnapshot(doc(db, 'config', 'epi'), { includeMetadataChanges: true }, s => {
+    if (!s.exists() && s.metadata.fromCache) return;
+    salvas = marcasEpi(s); listarEpi();
+  }, e => avisar(traduzir(e), true));
   const busca = h('input', { id: 'buscaprod', type: 'search', placeholder: 'SKU, nome ou marca', autocomplete: 'off', oninput: () => listar() });
   const arquivo = h('input', { type: 'file', accept: '.csv,text/csv,.txt', onchange: async () => {
     const f = arquivo.files[0]; if (!f) return;
@@ -740,12 +781,14 @@ function telaProdutos(main) {
   }
   main.append(topo('Produtos', h('button', { class: 'forte', onclick: () => dialogoProduto({}, true) }, 'Novo produto')), fora,
     h('div', { class: 'painel estreito' }, situacao, campo('Procurar para editar ou remover', busca), achados), h('br'),
+    h('div', { class: 'painel estreito' }, h('h2', null, 'Marcas de EPI'), h('small', null, 'As faltas das marcas assinaladas vão para Compras EPI. As outras vão para Compras geral.'), epi, h('div', null, salvarEpi)), h('br'),
     h('div', { class: 'painel estreito' }, h('h2', null, 'Importar planilha'),
       campo('Arquivo CSV com as colunas SKU, Nome e Marca', arquivo),
       h('small', null, 'No Excel: Arquivo > Salvar como > CSV UTF-8. Não inclua custo nem preço.')), h('br'), previa);
   desenhar = () => {
     situacao.textContent = E.produtos.length ? `Produtos cadastrados: ${E.produtos.length.toLocaleString('pt-BR')}` : 'Nenhum produto cadastrado ainda.';
     if (!busca.value || document.activeElement !== busca) listar();
+    listarEpi();
     // Digitados à mão pela separação e ainda não cadastrados, um por produto.
     const skus = new Set(E.produtos.map(p => p.sku)), nomes = new Set(E.produtos.map(p => L.normalizar(p.nome)));
     const pend = new Map(E.faltas.filter(f => f.foraCatalogo && !(f.sku && skus.has(f.sku)) && !nomes.has(L.normalizar(f.produto))).map(f => [f.sku || L.normalizar(f.produto), f]));
@@ -779,7 +822,7 @@ async function criarConta(usuario, senha, dados, anterior) {
 
 function telaEquipe(main) {
   const lista = h('div', { class: 'painel' });
-  const opcoes = atual => h('select', null, ['separacao', 'compras', 'atendimento', 'logistica'].map(s => h('option', { value: s, selected: s === atual }, SETORES[s])));
+  const opcoes = atual => h('select', null, ['separacao', 'compras', 'compras_epi', 'atendimento', 'logistica'].map(s => h('option', { value: s, selected: s === atual }, SETORES[s])));
   const campoSenha = () => h('input', { type: 'text', minlength: 8, maxlength: 60, required: true, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
 
   function nova() {
