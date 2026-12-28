@@ -60,12 +60,12 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await visivel(adm, 'Produtos cadastrados: 8'); ok('produto manual, segunda planilha soma, remover');
 
   await ir(adm, 'Equipe');
-  for (const [n, us, s] of [['Rafael', 'rafael', 'separacao'], ['Bianca', 'bianca', 'compras'], ['Marcos', 'marcos', 'atendimento'], ['Lia', 'lia', 'logistica'], ['Eva', 'eva', 'compras_epi']]) {
+  for (const [n, us, s] of [['Rafael', 'rafael', 'separacao'], ['Bianca', 'bianca', 'compras'], ['Marcos', 'marcos', 'atendimento'], ['Lia', 'lia', 'logistica'], ['Eva', 'eva', 'compras_epi'], ['Elisa', 'elisa', 'separacao_es'], ['Caio', 'caio', 'separacao_sc']]) {
     await adm.getByRole('button', { name: 'Novo acesso' }).click();
     const d = adm.locator('dialog'); await d.getByLabel('Nome').fill(n); await d.getByLabel('Usuário').fill(us); await d.getByLabel('Senha').fill('senha-' + us); await d.getByLabel('Setor').selectOption(s);
     await d.getByRole('button', { name: 'Criar acesso' }).click(); await d.waitFor({ state: 'detached' });
   }
-  await visivel(adm, 'marcos · Atendimento'); await foto(adm, '09-equipe'); ok('cinco acessos criados sem derrubar a administração');
+  await visivel(adm, 'marcos · Atendimento'); await foto(adm, '09-equipe'); ok('sete acessos criados sem derrubar a administração');
 
   const sep = await pessoa(390, 844), com = await pessoa(), ate = await pessoa(390, 844);
   await Promise.all([entrar(sep, 'rafael', 'senha-rafael'), entrar(com, 'Bianca', 'senha-bianca'), entrar(ate, 'marcos', 'senha-marcos')]);
@@ -256,7 +256,7 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
 
   // Fora do fluxo: ficou sem previsão e foi para cancelamento, mas depois a previsão apareceu.
   await registrar('48290', [['00102', 2]]); await agir(com, '48290', 'Informar previsão', '', d => d.getByLabel('Sem previsão').check()); await agir(ate, '48290', 'Não aguarda');
-  await cartao(ate, '48290').getByRole('button', { name: 'Enviar para outro setor' }).click(); const dEnv = ate.locator('dialog'); assert.deepEqual(await dEnv.getByLabel('Setor').locator('option').allTextContents(), ['Escolha o setor', 'Separação', 'Compras geral', 'Compras EPI', 'Atendimento']);
+  await cartao(ate, '48290').getByRole('button', { name: 'Enviar para outro setor' }).click(); const dEnv = ate.locator('dialog'); assert.deepEqual(await dEnv.getByLabel('Setor').locator('option').allTextContents(), ['Escolha o setor', 'Separação', 'Separação ES', 'Separação SC', 'Compras geral', 'Compras EPI', 'Atendimento']);
   await dEnv.getByRole('button', { name: 'Confirmar' }).click(); await dEnv.waitFor(); await dEnv.getByLabel('Setor').selectOption('compras'); await dEnv.getByText('Vai para: Compras geral, em "Verificar previsão".').waitFor();
   await dEnv.getByLabel('Motivo').fill('   '); await dEnv.getByRole('button', { name: 'Confirmar' }).click(); await visivel(ate, 'Informe o motivo.'); await dEnv.getByLabel('Motivo').fill('Saiu a previsão e o cliente vai aguardar'); await foto(ate, '37-enviar-setor');
   await dEnv.getByRole('button', { name: 'Confirmar' }).dblclick(); await cartao(ate, '48290').waitFor({ state: 'detached' });
@@ -270,6 +270,28 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await log3.getByLabel('Número da nota').fill('48255'); await log3.getByRole('button', { name: 'Buscar' }).click(); await visivel(log3, 'Nota 48255'); await visivel(log3, 'Finalizado'); assert.equal(await log3.getByRole('button', { name: 'Enviar para outro setor' }).count(), 0); await log3.context().close();
   await cartao(ate, '48290').getByRole('button', { name: 'Detalhes' }).click(); await visivel(ate, 'enviou para outro setor: Para Compras geral. Motivo: Saiu a previsão'); await ate.locator('dialog').getByRole('button', { name: 'Fechar' }).click();
   await agir(ate, '48290', 'Não aguarda'); await agir(ate, '48290', 'Devolução concluída'); ok('todos os setores enviam para outro; encerrada não');
+
+  // Outros estoques: cada separação registra e vê só o que é seu.
+  const [es, sc] = await Promise.all([pessoa(390, 844), pessoa()]); await Promise.all([entrar(es, 'elisa', 'senha-elisa'), entrar(sc, 'caio', 'senha-caio')]); await Promise.all([es, sc].map(p => visivel(p, 'Nada pendente')));
+  assert.deepEqual(await es.locator('nav [data-tela]').evaluateAll(b => b.map(x => x.dataset.tela)), ['fila', 'painel', 'nova', 'chegadas']);
+  const falta = async (p, nota, qtd) => { await ir(p, 'Nova falta'); await p.getByLabel('Número da nota').fill(nota); await p.getByLabel('Produto', { exact: true }).first().fill('00101'); await p.locator('.sugestoes button').first().click(); await p.getByLabel('Quantidade').fill(String(qtd)); await p.getByRole('button', { name: 'Registrar falta' }).click(); };
+  assert.equal(await es.getByLabel('Estoque').count(), 0); await falta(es, '48280', 4); await visivel(es, 'Falta enviada para compras.'); await ir(es, 'Minha fila'); await ir(sc, 'Minha fila'); await ir(sep, 'Minha fila');
+  // A administração escolhe o estoque; sem escolher, não registra.
+  await falta(adm, '48281', 5); assert.equal(await adm.getByText('Falta enviada para compras.').count(), 0); await adm.getByLabel('Estoque').selectOption({ label: 'Separação SC' }); await foto(adm, '41-nova-falta-estoque'); await adm.getByRole('button', { name: 'Registrar falta' }).click(); await visivel(adm, 'Falta enviada para compras.');
+  await registrar('48282', [['00101', 6]]); await ir(sep, 'Minha fila'); await sep.locator('#chegando article', { hasText: 'Nota 48282' }).waitFor(); await sc.locator('#chegando article', { hasText: 'Nota 48281' }).waitFor(); await es.locator('#chegando article', { hasText: 'Nota 48280' }).waitFor(); await foto(es, '42-separacao-es'); await largura(es, 'fila ES');
+  const soVe = async (p, minha) => { for (const n of ['48280', '48281', '48282']) assert.equal(await cartao(p, n).count(), n === minha ? 1 : 0, `nota ${n}`); }; await soVe(es, '48280'); await soVe(sc, '48281'); await soVe(sep, '48282');
+  await ir(es, 'Painel geral'); assert.equal(await es.locator('.coluna .cartao').count(), 1); await es.locator('.coluna', { hasText: 'Separar e enviar' }).locator('small', { hasText: 'Separação ES' }).first().waitFor({ state: 'attached' }); await es.getByRole('button', { name: 'Ver encerradas' }).click(); await visivel(es, /Nenhuma entre|Ainda não há/); await ir(es, 'Minha fila');
+  // Compras vê os três, com o nome do estoque; a lista copiada separa por estoque.
+  for (const [n, e] of [['48280', 'Separação ES'], ['48281', 'Separação SC'], ['48282', '6 un. · Separação']]) await cartao(com, n).getByText(e).waitFor(); await foto(com, '43-compras-estoques');
+  await com.locator('.grupo', { hasText: 'Lumina' }).getByRole('button', { name: 'Copiar lista' }).click(); assert.match(await com.evaluate(() => navigator.clipboard.readText()), /Separação:\n.*6 un\.\n\nSeparação ES:\n.*4 un\.\n\nSeparação SC:\n.*5 un\./);
+  await com.getByRole('button', { name: 'Mesma previsão para vários' }).click(); await com.locator('dialog').getByText('4 un. · Separação ES').waitFor(); await com.locator('dialog').getByLabel('Data prevista').fill(dia(4)); await com.locator('dialog').getByRole('button', { name: 'Aplicar' }).click(); await visivel(com, '3 itens atualizados'); await com.waitForFunction(() => !document.querySelector('#avisos').textContent.includes('3 itens'));
+  for (const n of ['48280', '48281', '48282']) await agir(ate, n, 'Cliente aguarda'); await foto(ate, '44-atendimento-estoques'); await ir(com, 'Chegadas'); await agir(com, '48280', 'Produto chegou'); await cartao(es, '48280').getByRole('button', { name: 'Pedido enviado' }).waitFor(); assert.equal(await es.locator('#contador').textContent(), '1');
+  assert.equal(await sep.locator('#contador').isVisible(), false); await agir(es, '48280', 'Pedido enviado'); await agir(ate, '48280', 'Cliente informado'); await agir(sc, '48281', 'Chegou e foi enviado'); await agir(ate, '48281', 'Cliente informado'); ok('três estoques: cada um só vê e envia o que é seu');
+  // Um estoque passa para o outro.
+  await enviar(sep, '48282', 'Separação ES', 'Aqui não tem, sai do ES'); await cartao(sep, '48282').waitFor({ state: 'detached' }); await cartao(es, '48282').locator('.comentario', { hasText: 'Aqui não tem, sai do ES' }).waitFor(); await cartao(com, '48282').waitFor({ state: 'detached' }); await foto(es, '45-es-recebeu');
+  await cartao(es, '48282').getByRole('button', { name: 'Detalhes' }).click(); await visivel(es, 'Para Separação ES. Motivo'); await es.locator('dialog dd', { hasText: 'Separação ES' }).waitFor(); await es.locator('dialog').getByRole('button', { name: 'Fechar' }).click();
+  await ir(adm, 'Minha fila'); await adm.getByLabel('Setor').selectOption('separacao_es'); await cartao(adm, '48282').waitFor(); await adm.getByLabel('Setor').selectOption('separacao_sc'); await visivel(adm, 'Nada pendente'); await adm.getByLabel('Setor').selectOption('');
+  await agir(es, '48282', 'Pedido enviado'); await agir(ate, '48282', 'Cliente informado'); await ir(com, 'Minha fila'); await es.context().close(); await sc.context().close(); ok('nota passa de um estoque para outro, com o motivo');
 
   // Vários de uma vez, com a mesma nota escrita de formas diferentes.
   await registrar('NF 000.048.270', [['00101', 1], ['00102', 2]]); await registrar('48271', [['00103', 3]]);

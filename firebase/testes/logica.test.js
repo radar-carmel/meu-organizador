@@ -76,11 +76,21 @@ test('número da nota é o mesmo escrito de várias formas', () => {
 test('arquivos da página com a mesma versão (senão: npm run versao)', () => {
   assert.deepEqual(usadas(), Array(4).fill(esperada()));
 });
+test('estoques: dono da nota, situação e lista por estoque', () => {
+  assert.equal(L.setorDe({ etapa: 'envio' }), 'separacao'); assert.equal(L.setorDe({ etapa: 'envio', estoque: 'separacao_es' }), 'separacao_es');
+  assert.equal(L.setorDe({ etapa: 'chegada', estoque: 'separacao_es' }), 'compras'); assert.equal(L.donoDe({ estoque: 'separacao_sc' }, 'separacao'), 'separacao_sc');
+  assert.match(L.situacao({ etapa: 'envio', estoque: 'separacao_sc' }), /^Separação SC vai/); assert.match(L.situacao({ etapa: 'envio' }), /^Separação vai/);
+  const a = { sku: '1', produto: 'A', quantidade: 2 }, b = { ...a, quantidade: 3, estoque: 'separacao_es' };
+  assert.equal(L.listaDaMarca('X', [a, b, b]), 'X: previsão de chegada\n\nSeparação:\n• 1 - A: 2 un.\n\nSeparação ES:\n• 1 - A: 6 un.');
+  assert.equal(L.listaDaMarca('X', [b, b]), 'X: previsão de chegada\n\n• 1 - A: 6 un.');
+  for (const s of L.COM_FILA) assert.ok(L.SETORES[s]);
+});
 test('envio para outro setor: destinos e etapa de entrada', () => {
-  assert.deepEqual(L.destinos({ etapa: 'devolucao', aberta: true }), ['separacao', 'compras', 'compras_epi', 'atendimento']);
-  assert.deepEqual(L.destinos({ etapa: 'previsao', aberta: true }), ['separacao', 'compras_epi', 'atendimento']);
-  assert.deepEqual(L.destinos({ etapa: 'chegada', epi: true, aberta: true }), ['separacao', 'compras', 'atendimento']);
-  assert.deepEqual(L.destinos({ etapa: 'envio', aberta: true }), ['compras', 'compras_epi', 'atendimento']);
+  assert.deepEqual(L.destinos({ etapa: 'devolucao', aberta: true }), ['separacao', 'separacao_es', 'separacao_sc', 'compras', 'compras_epi', 'atendimento']);
+  assert.deepEqual(L.destinos({ etapa: 'previsao', aberta: true }), ['separacao', 'separacao_es', 'separacao_sc', 'compras_epi', 'atendimento']);
+  assert.deepEqual(L.destinos({ etapa: 'chegada', epi: true, aberta: true }), ['separacao', 'separacao_es', 'separacao_sc', 'compras', 'atendimento']);
+  assert.deepEqual(L.destinos({ etapa: 'envio', aberta: true }), ['separacao_es', 'separacao_sc', 'compras', 'compras_epi', 'atendimento']);
+  assert.deepEqual(L.destinos({ etapa: 'envio', estoque: 'separacao_sc', aberta: true }), ['separacao', 'separacao_es', 'compras', 'compras_epi', 'atendimento']);
   assert.deepEqual(L.destinos({ etapa: 'finalizado', aberta: false }), []);
   assert.equal(L.entradaEm({ etapa: 'chegada' }, 'compras_epi'), 'chegada'); assert.equal(L.entradaEm({ etapa: 'devolucao' }, 'compras'), 'previsao');
   assert.equal(L.entradaEm({ etapa: 'previsao' }, 'separacao'), 'envio'); assert.equal(L.entradaEm({ etapa: 'envio' }, 'atendimento'), 'cliente');

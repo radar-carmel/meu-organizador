@@ -1,6 +1,6 @@
 // Regras e cálculos sem tela nem banco, para poderem ser testados sozinhos.
 
-export const SETORES = { separacao: 'Separação', compras: 'Compras geral', compras_epi: 'Compras EPI', atendimento: 'Atendimento', logistica: 'Logística', geral: 'Geral' };
+export const SETORES = { separacao: 'Separação', separacao_es: 'Separação ES', separacao_sc: 'Separação SC', compras: 'Compras geral', compras_epi: 'Compras EPI', atendimento: 'Atendimento', logistica: 'Logística', geral: 'Geral' };
 
 export const ETAPAS = {
   previsao:   { nome: 'Verificar previsão', setor: 'compras', aberta: true },
@@ -17,7 +17,13 @@ export const ABERTAS = Object.keys(ETAPAS).filter(e => ETAPAS[e].aberta);
 
 // Compras tem dois setores; a falta marcada como EPI é do segundo.
 export const setorCompras = f => f.epi ? 'compras_epi' : 'compras';
-export const setorDe = (f, etapa = f.etapa) => ETAPAS[etapa]?.setor === 'compras' ? setorCompras(f) : ETAPAS[etapa]?.setor;
+// Cada estoque tem a sua separação; a falta sem essa marcação é do primeiro.
+export const ESTOQUES = ['separacao', 'separacao_es', 'separacao_sc'];
+export const estoqueDe = f => f.estoque || ESTOQUES[0];
+// Setores que têm fila, na ordem das listas.
+export const COM_FILA = [...ESTOQUES, 'compras', 'compras_epi', 'atendimento'];
+export const donoDe = (f, setor) => setor === 'compras' ? setorCompras(f) : setor === 'separacao' ? estoqueDe(f) : setor;
+export const setorDe = (f, etapa = f.etapa) => donoDe(f, ETAPAS[etapa]?.setor);
 
 export const ACOES = {
   criada:              { feito: 'registrou a falta' },
@@ -40,7 +46,7 @@ export const ACOES = {
 };
 
 // Envio direto, fora do fluxo: cada setor recebe na sua etapa de entrada.
-const ENTRADA = { separacao: 'envio', compras: 'previsao', compras_epi: 'previsao', atendimento: 'cliente' };
+const ENTRADA = { separacao: 'envio', separacao_es: 'envio', separacao_sc: 'envio', compras: 'previsao', compras_epi: 'previsao', atendimento: 'cliente' };
 // Entre os dois setores de compras a etapa não muda. Cancelamento pode voltar para o próprio atendimento.
 export const entradaEm = (f, setor) => ENTRADA[setor] === 'previsao' && ETAPAS[f.etapa].setor === 'compras' ? f.etapa : ENTRADA[setor];
 export const destinos = f => f.aberta ? Object.keys(ENTRADA).filter(s => s !== setorDe(f) || f.etapa === 'devolucao') : [];
@@ -54,7 +60,7 @@ export function situacao(f) {
     case 'cliente': return f.chegouEm ? 'O produto chegou. Atendimento está confirmando com o cliente antes do envio.'
       : `${f.previsao ? `Previsão de chegada: ${dataBR(f.previsao)}` : 'Sem previsão de chegada'}. Atendimento está consultando o cliente.`;
     case 'chegada': return `O cliente aguarda. ${f.previsao ? `Previsão de chegada: ${dataBR(f.previsao)}` : 'Sem previsão de chegada'}.`;
-    case 'envio': return f.chegouEm ? 'O produto chegou. Separação vai enviar.' : 'Separação vai verificar e enviar.';
+    case 'envio': return f.chegouEm ? `O produto chegou. ${SETORES[estoqueDe(f)]} vai enviar.` : `${SETORES[estoqueDe(f)]} vai verificar e enviar.`;
     case 'avisar': return 'Pedido enviado. Falta informar o cliente.';
     case 'devolucao': return 'O cliente não vai aguardar. Cancelamento em andamento.';
     case 'finalizado': return 'Pedido enviado e cliente informado.';
@@ -130,6 +136,12 @@ export function chegadasPorMarca(faltas) {
 }
 
 export function listaDaMarca(nome, faltas) {
+  const estoques = ESTOQUES.filter(e => faltas.some(f => estoqueDe(f) === e));
+  // O fornecedor entrega em cada estoque: só soma o que vai para o mesmo lugar.
+  const partes = estoques.map(e => [...(estoques.length > 1 ? [`${SETORES[e]}:`] : []), ...somados(faltas.filter(f => estoqueDe(f) === e))].join('\n'));
+  return `${nome}: previsão de chegada\n\n${partes.join('\n\n')}`;
+}
+function somados(faltas) {
   const itens = new Map();
   for (const f of faltas) {
     const chave = f.sku || normalizar(f.produto);
@@ -137,8 +149,7 @@ export function listaDaMarca(nome, faltas) {
     i.qtd += f.quantidade;
     itens.set(chave, i);
   }
-  return [`${nome}: previsão de chegada`, '',
-    ...[...itens.values()].map(i => `• ${i.sku ? i.sku + ' - ' : ''}${i.produto}: ${i.qtd} un.`)].join('\n');
+  return [...itens.values()].map(i => `• ${i.sku ? i.sku + ' - ' : ''}${i.produto}: ${i.qtd} un.`);
 }
 
 export function prazoDaMarca(m) {

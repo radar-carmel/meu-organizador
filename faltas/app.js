@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=9839574eac';
-import * as L from './logica.js?v=9839574eac';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=58aac0f49e';
+import * as L from './logica.js?v=58aac0f49e';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -188,8 +188,10 @@ function assinar() {
 
 const soConsulta = () => E.perfil.setor === 'logistica' && !E.perfil.admin;
 const ehCompras = () => !E.perfil.admin && ['compras', 'compras_epi'].includes(E.perfil.setor);
-const visivel = f => !ehCompras() || L.setorCompras(f) === E.perfil.setor; // cada compras só vê o que é seu
-const pode = (a, f) => E.perfil.admin || (a.setor || L.setorDe(f, a.de)) === E.perfil.setor;
+const ehSeparacao = () => !E.perfil.admin && L.ESTOQUES.includes(E.perfil.setor);
+// Cada compras e cada separação só vê o que é seu.
+const visivel = f => ehCompras() ? L.setorCompras(f) === E.perfil.setor : !ehSeparacao() || L.estoqueDe(f) === E.perfil.setor;
+const pode = (a, f) => E.perfil.admin || (a.setor ? L.donoDe(f, a.setor) : L.setorDe(f, a.de)) === E.perfil.setor;
 const minhaFila = () => E.faltas.filter(f => {
   if (!exigeAcao(f)) return false;
   const setor = L.setorDe(f);
@@ -244,12 +246,12 @@ const historico = (versao, acao, de, para, detalhe) => ({
 });
 
 const marcasEpi = s => s.data()?.marcas || [];
-function criarFalta(nota, item) {
+function criarFalta(nota, item, estoque) {
   const ref = doc(collection(db, 'faltas'));
   return runTransaction(db, async tx => {
     const epi = item.marca && marcasEpi(await tx.get(doc(db, 'config', 'epi'))).some(m => L.idMarca(m) === L.idMarca(item.marca));
     tx.set(ref, {
-      ...(epi ? { epi: true } : {}),
+      ...(epi ? { epi: true } : {}), ...(estoque !== L.ESTOQUES[0] ? { estoque } : {}),
       nota, sku: item.sku, produto: item.nome, marca: item.marca, quantidade: item.quantidade,
       observacao: item.observacao, foraCatalogo: item.foraCatalogo,
       etapa: 'previsao', aberta: true, versao: 1, etapaDesde: serverTimestamp(),
@@ -293,6 +295,7 @@ function mudar(falta, acao, { previsao = null, detalhe = '', setor } = {}) {
     if (acao === 'encaminhada') {
       detalhe = `Para ${SETORES[setor]}. Motivo: ${detalhe}`;
       novo.comentario = { nome: E.perfil.nome, texto: detalhe, em: serverTimestamp() }; // quem recebe vê o motivo no cartão
+      if (L.ESTOQUES.includes(setor)) novo.estoque = setor;
       if (setor.startsWith('compras')) novo.epi = setor === 'compras_epi';
       if (para === 'previsao') novo.chegouEm = null; // compras vai informar de novo
     }
@@ -318,7 +321,7 @@ const TELAS = { consulta: ['Consultar nota', telaConsulta], fila: ['Minha fila',
 
 function montar() {
   const p = E.perfil;
-  const telas = soConsulta() ? ['consulta'] : ['fila', 'painel', ...(p.admin || p.setor === 'separacao' ? ['nova'] : []), ...(p.admin || p.setor !== 'atendimento' ? ['chegadas'] : ['consulta']), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
+  const telas = soConsulta() ? ['consulta'] : ['fila', 'painel', ...(p.admin || ehSeparacao() ? ['nova'] : []), ...(p.admin || p.setor !== 'atendimento' ? ['chegadas'] : ['consulta']), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
   $app.replaceChildren(
     h('header', null, h('span', { class: 'logo' }, h('img', { src: 'logo.png', alt: 'Carmel' }), 'Radar de Estoque'),
       h('nav', { 'aria-label': 'Telas' }, telas.map(t => h('button', { 'data-tela': t, onclick: () => ir(t) }, TELAS[t][0],
@@ -370,7 +373,7 @@ const etiquetaTempo = f => {
 const mesmaNota = f => E.faltas.filter(x => x.nota === f.nota && x.id !== f.id).length;
 
 const descricao = f => h('div', null, h('div', { class: 'produto' }, f.produto),
-  h('small', null, [f.sku && `SKU ${f.sku}`, f.marca, f.epi && !ehCompras() && 'EPI', `${f.quantidade} un.`].filter(Boolean).join(' · ')),
+  h('small', null, [f.sku && `SKU ${f.sku}`, f.marca, f.epi && !ehCompras() && 'EPI', `${f.quantidade} un.`, !ehSeparacao() && SETORES[L.estoqueDe(f)]].filter(Boolean).join(' · ')),
   f.comentario && h('div', { class: 'comentario' }, h('strong', null, f.comentario.nome), `, ${f.comentario.em?.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) || 'agora'}: ${f.comentario.texto}`));
 // Cartão só de leitura: consulta e encerradas.
 function cartaoFixo(f, titulo, etiqueta, texto) {
@@ -422,16 +425,16 @@ const aguardaChegar = f => f.etapa in ESPERA && !f.chegouEm;
 function telaFila(main) {
   const compras = ehCompras() || E.perfil.admin;
   // Quem recebe a mercadoria tem, embaixo das tarefas, tudo o que está para chegar.
-  const recebe = () => (E.perfil.admin ? E.setorFila : E.perfil.setor) === 'separacao';
+  const setorDaFila = () => E.perfil.admin ? E.setorFila : E.perfil.setor, recebe = () => L.ESTOQUES.includes(setorDaFila());
   const lista = h('div');
   const filtro = E.perfil.admin && h('select', { 'aria-label': 'Setor', onchange: ev => { E.setorFila = ev.target.value; contar(); desenhar(); } },
-    h('option', { value: '' }, 'Todos os setores'), ['separacao', 'compras', 'compras_epi', 'atendimento'].map(s => h('option', { value: s, selected: s === E.setorFila }, SETORES[s])));
+    h('option', { value: '' }, 'Todos os setores'), L.COM_FILA.map(s => h('option', { value: s, selected: s === E.setorFila }, SETORES[s])));
   const agrupar = compras && h('label', { class: 'marcar' }, h('input', { type: 'checkbox', checked: E.agrupar, onchange: ev => { E.agrupar = ev.target.checked; desenhar(); } }), 'Agrupar por marca');
   const marca = (compras || recebe()) && seletorMarca('marcafila');
   main.append(topo('Minha fila', filtro, marca && marca.el, agrupar), lista);
   desenhar = () => {
     if (!E.carregou) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Carregando…'));
-    const toda = minhaFila(), chegando = recebe() ? L.porPrevisao(E.faltas.filter(aguardaChegar)) : [];
+    const toda = minhaFila(), chegando = recebe() ? L.porPrevisao(E.faltas.filter(f => aguardaChegar(f) && L.estoqueDe(f) === setorDaFila())) : [];
     const id = marca && marca.escolhida(L.porMarca([...toda, ...chegando])), daMarca = f => !id || L.idMarca(f.marca) === id;
     const fila = toda.filter(daMarca), esperando = chegando.filter(daMarca);
     if (!fila.length && !esperando.length) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Nada pendente para o seu setor.'));
@@ -517,6 +520,7 @@ function telaPainel(main) {
   const marcas = h('select', { id: 'marca', 'aria-label': 'Marca', onchange: ev => { E.marca = ev.target.value; desenhar(); } });
   const abas = h('div', { class: 'abas' }), quadro = h('div', { class: 'quadro' }), antigas = h('div', { class: 'lista' });
   let ultimo = null;
+  const dono = s => (s === 'compras' && ehCompras()) || (s === 'separacao' && ehSeparacao()) ? SETORES[E.perfil.setor] : s === 'compras' ? 'Compras' : SETORES[s];
   const mais = h('button', { onclick: ev => executar(ev.target, async () => {
     const s = await getDocs(query(collection(db, 'faltas'), orderBy('fechadaEm', 'desc'), ...(ultimo ? [startAfter(ultimo)] : []), limit(30)));
     ultimo = s.docs.at(-1) || ultimo;
@@ -537,7 +541,7 @@ function telaPainel(main) {
     const de = Object.fromEntries(ABERTAS.map(e => [e, vis.filter(f => f.etapa === e)]));
     abas.replaceChildren(...ABERTAS.map(e => h('button', { 'aria-pressed': String(e === E.aba), onclick: () => { E.aba = e; desenhar(); } }, `${ETAPAS[e].nome} (${de[e].length})`)));
     quadro.replaceChildren(...ABERTAS.map(e => h('section', { class: 'coluna' + (e === E.aba ? ' ativa' : '') },
-      h('div', null, h('h2', null, `${ETAPAS[e].nome} (${de[e].length})`), h('small', null, ETAPAS[e].setor !== 'compras' ? SETORES[ETAPAS[e].setor] : ehCompras() ? SETORES[E.perfil.setor] : 'Compras')),
+      h('div', null, h('h2', null, `${ETAPAS[e].nome} (${de[e].length})`), h('small', null, dono(ETAPAS[e].setor))),
       de[e].map(f => h('button', { class: 'cartao', onclick: () => dialogoDetalhe(f) }, resumoCartao(f))),
       !de[e].length && h('small', null, 'Nenhuma'))));
   };
@@ -548,6 +552,8 @@ function telaPainel(main) {
 let seq = 0;
 function telaNova(main) {
   const nota = numeroNota('nota');
+  // A falta é do estoque de quem registra; a administração escolhe.
+  const estoque = E.perfil.admin && h('select', { id: 'estoque', required: true }, h('option', { value: '' }, 'Escolha o estoque'), L.ESTOQUES.map(s => h('option', { value: s }, SETORES[s])));
   const itens = h('div', { class: 'corpo' }), lista = [];
   itens.style.display = 'grid'; itens.style.gap = '12px';
 
@@ -616,14 +622,14 @@ function telaNova(main) {
       const n = L.limparNota(nota.value);
       if (!n) throw new Aviso('Digite o número da nota.');
       const prontos = lista.map(it => [it, { ...it.ler(), observacao: obs.value.trim() }]);
-      const r = await Promise.allSettled(prontos.map(([, d]) => criarFalta(n, d)));
+      const r = await Promise.allSettled(prontos.map(([, d]) => criarFalta(n, d, estoque ? estoque.value : E.perfil.setor)));
       r.forEach((x, i) => { if (x.status === 'fulfilled') { lista.splice(lista.indexOf(prontos[i][0]), 1); prontos[i][0].el.remove(); } });
       const falhas = r.filter(x => x.status === 'rejected');
       if (falhas.length) throw r.length === falhas.length ? falhas[0].reason : new Aviso('Alguns itens não foram salvos. Eles continuam na tela; tente de novo.');
       avisar(r.length === 1 ? 'Falta enviada para compras.' : `${r.length} faltas enviadas para compras.`);
       nota.value = ''; obs.value = ''; novoItem(); nota.focus();
     });
-  } }, campo('Número da nota (só números)', nota), itens, h('div', null, h('button', { type: 'button', onclick: novoItem }, 'Adicionar outro produto')),
+  } }, estoque && campo('Estoque', estoque), campo('Número da nota (só números)', nota), itens, h('div', null, h('button', { type: 'button', onclick: novoItem }, 'Adicionar outro produto')),
     campo('Observação (não escreva dados do cliente)', obs), botao));
   nota.focus();
 }
@@ -686,8 +692,8 @@ function dialogoLote(g, faltas, acao) {
   const todos = h('input', { type: 'checkbox', checked: inicio, onchange: () => marcados.forEach(([, c]) => { c.checked = todos.checked; }) });
   formulario(`${LOTES[acao]} ${g.nome}`, [prazo(g.nome),
     h('label', { class: 'marcar' }, todos, 'Marcar todos'),
-    h('div', { class: 'escolhas' }, marcados.map(([f, c]) => h('label', { class: 'marcar' }, c, [`Nota ${f.nota}`, f.produto, `${f.quantidade} un.`, !inicio && L.dataBR(f.previsao)].filter(Boolean).join(' · ')))),
-    prev && prev.el, chegada && h('small', null, 'Vai para: Separação, em "Separar e enviar".'), andamento
+    h('div', { class: 'escolhas' }, marcados.map(([f, c]) => h('label', { class: 'marcar' }, c, [`Nota ${f.nota}`, f.produto, `${f.quantidade} un.`, SETORES[L.estoqueDe(f)], !inicio && L.dataBR(f.previsao)].filter(Boolean).join(' · ')))),
+    prev && prev.el, chegada && h('small', null, 'Cada item vai para a separação do seu estoque, em "Separar e enviar".'), andamento
   ], 'Aplicar aos marcados', async () => {
     const alvo = marcados.filter(([, c]) => c.checked).map(([f]) => f);
     if (!alvo.length) throw new Aviso('Marque pelo menos um item.');
@@ -707,7 +713,7 @@ function dialogoDetalhe(f, aoComentar) {
   const lista = h('ul', { class: 'historico' }, h('li', null, 'Carregando histórico…'));
   const texto = h('input', { maxlength: 400, 'aria-label': 'Comentário', placeholder: 'Comentário (sem dados do cliente)' });
   const d = abrirDialogo(`Nota ${f.nota}`, [
-    h('dl', { class: 'dados' }, [['Produto', f.produto], ['SKU', f.sku || 'não informado'], ['Marca', f.marca || 'não informada'], ['Quantidade', f.quantidade],
+    h('dl', { class: 'dados' }, [['Produto', f.produto], ['SKU', f.sku || 'não informado'], ['Marca', f.marca || 'não informada'], ['Quantidade', f.quantidade], ['Estoque', SETORES[L.estoqueDe(f)]],
       ['Etapa', ETAPAS[f.etapa].nome], ['Previsão', f.etapa === 'previsao' ? 'aguardando compras' : f.respondidaEm ? L.dataBR(f.previsao) : f.chegouEm ? 'chegou antes da previsão de compras' : 'aguardando compras'], ['Observação', f.observacao]]
       .filter(x => x[1] !== '').map(([a, b]) => [h('dt', null, a), h('dd', null, String(b))])),
     f.foraCatalogo && h('div', null, h('span', { class: 'selo' }, 'Produto fora do catálogo')),
@@ -740,8 +746,8 @@ function telaResumo(main) {
   const baixar = h('button', { disabled: true, onclick: () => {
     const antigas = E.faltas.filter(a => !faltas.some(f => f.id === a.id)); // abertas antes do período também entram na cópia
     const dt = d => d ? d.toLocaleString('pt-BR') : '';
-    const csv = L.paraCSV([['Nota', 'SKU', 'Produto', 'Marca', 'Quantidade', 'Etapa', 'Registrada em', 'Registrada por', 'Compras respondeu em', 'Primeira previsão', 'Previsão atual', 'Chegou em', 'Encerrada em', 'Observação', 'Setor de compras'],
-      ...[...faltas, ...antigas].map(f => [f.nota, f.sku, f.produto, f.marca, f.quantidade, ETAPAS[f.etapa].nome, dt(f.criadoEm), f.criadoNome, dt(f.respondidaEm), f.primeiraPrevisao ? L.dataBR(f.primeiraPrevisao) : '', f.previsao ? L.dataBR(f.previsao) : '', dt(f.chegouEm), dt(f.fechadaEm), f.observacao, SETORES[L.setorCompras(f)]])]);
+    const csv = L.paraCSV([['Nota', 'SKU', 'Produto', 'Marca', 'Quantidade', 'Etapa', 'Registrada em', 'Registrada por', 'Compras respondeu em', 'Primeira previsão', 'Previsão atual', 'Chegou em', 'Encerrada em', 'Observação', 'Setor de compras', 'Estoque'],
+      ...[...faltas, ...antigas].map(f => [f.nota, f.sku, f.produto, f.marca, f.quantidade, ETAPAS[f.etapa].nome, dt(f.criadoEm), f.criadoNome, dt(f.respondidaEm), f.primeiraPrevisao ? L.dataBR(f.primeiraPrevisao) : '', f.previsao ? L.dataBR(f.previsao) : '', dt(f.chegouEm), dt(f.fechadaEm), f.observacao, SETORES[L.setorCompras(f)], SETORES[L.estoqueDe(f)]])]);
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     h('a', { href: url, download: `faltas-${L.dataLocal(new Date())}.csv` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -776,7 +782,7 @@ function telaResumo(main) {
       numero(E.faltas.length, 'abertas agora'), numero(paradas, 'atrasadas agora'), numero(r.total, 'registradas no período'),
       numero(r.respostaMedia == null ? 'sem dados' : `${r.respostaMedia.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`, 'resposta de compras, em horas de expediente'),
       numero(r.cancelamentos == null ? 'sem dados' : `${Math.round(100 * r.cancelamentos)}%`, 'das encerradas foram canceladas')),
-      barras('Abertas agora, por setor', ['separacao', 'compras', 'compras_epi', 'atendimento'].map(s => [SETORES[s], E.faltas.filter(f => L.setorDe(f) === s).length]), v => v),
+      barras('Abertas agora, por setor', L.COM_FILA.map(s => [SETORES[s], E.faltas.filter(f => L.setorDe(f) === s).length]), v => v),
       h('div', { class: 'duas' },
         barras('Marcas que mais faltam', r.marcas.map(x => [x.nome, x.faltas, extra(x)]), v => pl(v, 'falta', 'faltas')),
         barras('Produtos que mais faltam', r.produtos.map(x => [x.nome, x.faltas, pl(x.unidades, 'unidade', 'unidades')]), v => pl(v, 'falta', 'faltas'))));
@@ -937,7 +943,7 @@ async function criarConta(usuario, senha, dados, anterior) {
 
 function telaEquipe(main) {
   const lista = h('div', { class: 'painel' });
-  const opcoes = atual => h('select', null, ['separacao', 'compras', 'compras_epi', 'atendimento', 'logistica'].map(s => h('option', { value: s, selected: s === atual }, SETORES[s])));
+  const opcoes = atual => h('select', null, [...L.COM_FILA, 'logistica'].map(s => h('option', { value: s, selected: s === atual }, SETORES[s])));
   const campoSenha = () => h('input', { type: 'text', minlength: 8, maxlength: 60, required: true, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
 
   function nova() {

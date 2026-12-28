@@ -8,7 +8,10 @@ service cloud.firestore {
     }
     function ativo() { return request.auth != null && perfil().ativo == true; }
     function admin() { return ativo() && perfil().admin == true; }
-    function doSetor(s) { return ativo() && (perfil().admin == true || perfil().setor == s); }
+
+    // Cada estoque tem a sua separação. Compras tem dois setores: EPI e o restante.
+    function estoques() { return ['separacao', 'separacao_es', 'separacao_sc']; }
+    function estoqueDe(o) { return o.get('estoque', 'separacao'); }
 
     function texto(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
     function dataOuVazio(v) { return v == null || (v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')); }
@@ -27,7 +30,7 @@ service cloud.firestore {
       // O admin não pode desativar nem rebaixar a própria conta por engano.
       allow create, update: if admin() && request.auth.uid != uid
         && texto(request.resource.data.nome, 1, 60)
-        && request.resource.data.setor in ['separacao', 'compras', 'compras_epi', 'atendimento', 'logistica', 'geral']
+        && request.resource.data.setor in estoques().concat(['compras', 'compras_epi', 'atendimento', 'logistica', 'geral'])
         && request.resource.data.admin is bool
         && request.resource.data.ativo is bool;
       allow delete: if false;
@@ -66,8 +69,8 @@ service cloud.firestore {
           'cliente_avisado':     ['atendimento', 'avisar', 'finalizado', ['aberta', 'fechadaEm']]
         };
       }
-      // Há dois setores de compras: EPI e o restante.
       function setorCompras(o) { return o.get('epi', false) == true ? 'compras_epi' : 'compras'; }
+      function donoDe(s, o) { return s == 'compras' ? setorCompras(o) : s == 'separacao' ? estoqueDe(o) : s; }
       function fechou(n) { return n.aberta == false && n.fechadaEm == request.time; }
       function extras(acao, n, o) {
         return acao in ['cliente_nao_aguarda', 'enviado']
@@ -98,9 +101,11 @@ service cloud.firestore {
       // Envio direto para outro setor, com motivo. Indo para "Verificar previsão", a chegada é desfeita.
       function encaminhou(n, o, p, campos) {
         let mudouEpi = n.get('epi', false) != o.get('epi', false);
-        return campos.hasOnly(['versao', 'etapa', 'etapaDesde', 'epi', 'chegouEm', 'comentario'])
+        let mudouEstoque = estoqueDe(n) != estoqueDe(o);
+        return campos.hasOnly(['versao', 'etapa', 'etapaDesde', 'epi', 'estoque', 'chegouEm', 'comentario'])
           && (n.etapa in ['previsao', 'cliente', 'envio'] || (n.etapa == 'chegada' && o.etapa == 'chegada'))
-          && (n.etapa != o.etapa || mudouEpi)
+          && (n.etapa != o.etapa || mudouEpi || mudouEstoque)
+          && estoqueDe(n) in estoques() && (!mudouEstoque || n.etapa == 'envio')
           && n.get('epi', false) is bool && (!mudouEpi || n.etapa in ['previsao', 'chegada'])
           && n.chegouEm == (n.etapa == 'previsao' ? null : o.chegouEm)
           && n.etapaDesde == request.time && comentou(n, p);
@@ -114,7 +119,7 @@ service cloud.firestore {
           || (acao in passos() && passoValido(passos()[acao], acao, n, o, p, campos));
       }
       function passoValido(r, acao, n, o, p, campos) {
-        return (p.admin == true || p.setor == (r[0] == 'compras' ? setorCompras(o) : r[0])) && (o.etapa == r[1] || (acao == 'chegou_antes' && o.etapa == 'previsao')) && n.etapa == r[2]
+        return (p.admin == true || p.setor == donoDe(r[0], o)) && (o.etapa == r[1] || (acao == 'chegou_antes' && o.etapa == 'previsao')) && n.etapa == r[2]
           && n.etapaDesde == request.time
           && campos.hasOnly(r[3].concat(['etapa', 'etapaDesde', 'versao']))
           && extras(acao, n, o);
@@ -122,10 +127,12 @@ service cloud.firestore {
 
       allow read: if ativo();
 
-      allow create: if doSetor('separacao')
+      // Cada separação registra no próprio estoque; a administração, em qualquer um.
+      allow create: if ativo() && estoqueDe(novo()) in estoques()
+        && (perfil().admin == true || perfil().setor == estoqueDe(novo()))
         && novo().keys().hasOnly(['nota', 'sku', 'produto', 'marca', 'quantidade', 'observacao', 'foraCatalogo',
              'etapa', 'aberta', 'etapaDesde', 'versao', 'criadoPor', 'criadoNome', 'criadoEm',
-             'previsao', 'primeiraPrevisao', 'respondidaEm', 'chegouEm', 'epi'])
+             'previsao', 'primeiraPrevisao', 'respondidaEm', 'chegouEm', 'epi', 'estoque'])
         && novo().get('epi', false) is bool
         && texto(novo().nota, 1, 30) && texto(novo().sku, 0, 60)
         && texto(novo().produto, 1, 200) && texto(novo().marca, 0, 80)
@@ -167,7 +174,7 @@ service cloud.firestore {
       function m() { return request.resource.data; }
       function f() { return getAfter(/databases/$(database)/documents/faltas/$(m().ultimaFalta)).data; }
       allow read: if ativo();
-      allow create, update: if (doSetor('compras') || doSetor('compras_epi') || doSetor('separacao'))
+      allow create, update: if ativo() && (perfil().admin == true || perfil().setor in estoques().concat(['compras', 'compras_epi']))
         && m().keys().hasOnly(['nome', 'chegadas', 'somaDias', 'comPrevisao', 'atrasos', 'somaAtraso', 'ultimaFalta'])
         && m().chegadas == (resource == null ? 0 : resource.data.chegadas) + 1
         && m().somaDias is number && m().somaDias >= (resource == null ? 0 : resource.data.somaDias)

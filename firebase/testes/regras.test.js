@@ -6,6 +6,8 @@ import { query, where, doc, collection, getDoc, getDocs, setDoc, updateDoc, dele
 let env;
 const PERFIS = {
   sep: { nome: 'Sep', setor: 'separacao', admin: false, ativo: true },
+  ses: { nome: 'Ses', setor: 'separacao_es', admin: false, ativo: true },
+  ssc: { nome: 'Ssc', setor: 'separacao_sc', admin: false, ativo: true },
   com: { nome: 'Com', setor: 'compras', admin: false, ativo: true },
   ate: { nome: 'Ate', setor: 'atendimento', admin: false, ativo: true },
   epi: { nome: 'Epi', setor: 'compras_epi', admin: false, ativo: true },
@@ -168,6 +170,31 @@ test('atendimento finaliza direto só quando o produto já chegou', async () => 
   for (const u of ['sep', 'com', 'log', 'ina', 'estranho']) await assertFails(passo(u, 'ja_enviado', 'cliente', 'finalizado', fim));
   await assertFails(passo('ate', 'ja_enviado', 'cliente', 'finalizado')); await assertFails(passo('ate', 'ja_enviado', 'cliente', 'envio')); await assertFails(passo('ate', 'ja_enviado', 'cliente', 'finalizado', fim, null));
   await assertSucceeds(passo('ate', 'ja_enviado', 'cliente', 'finalizado', fim));
+});
+test('estoques: cada separação só registra e age no que é seu', async () => {
+  const chegada = { chegouEm: agora };
+  // Registro: a nota é do estoque de quem registra. Sem a marcação, é do primeiro.
+  for (const [u, e] of [['ses', 'separacao_es'], ['ssc', 'separacao_sc'], ['sep', 'separacao'], ['adm', 'separacao_es'], ['adm', 'separacao']]) { await assertSucceeds(criar(u, { estoque: e })); await env.clearFirestore(); await env.withSecurityRulesDisabled(async c => { for (const [k, v] of Object.entries(PERFIS)) await setDoc(doc(c.firestore(), 'perfis', k), v); }); }
+  await assertFails(criar('ses')); for (const [u, e] of [['ses', 'separacao_sc'], ['ses', 'separacao'], ['sep', 'separacao_es'], ['com', 'separacao_es'], ['com', 'compras'], ['adm', 'compras'], ['adm', 7]]) await assertFails(criar(u, { estoque: e }));
+  await assertSucceeds(criar('sep'));
+  for (const [dono, estoque] of [['sep', undefined], ['ses', 'separacao_es'], ['ssc', 'separacao_sc']]) {
+    const x = estoque ? { estoque } : {}, outros = ['sep', 'ses', 'ssc'].filter(u => u !== dono);
+    for (const [acao, de, para, d] of [['enviado', 'envio', 'avisar', {}], ['chegou_enviado', 'chegada', 'avisar', chegada], ['chegou_antes', 'cliente', 'cliente', chegada], ['chegou_antes', 'previsao', 'cliente', chegada]]) {
+      await semear(de, x); for (const u of [...outros, 'com', 'ate', 'log']) await assertFails(passo(u, acao, de, para, d));
+      await assertFails(passo(dono, acao, de, para, { ...d, estoque: 'separacao_' + (dono === 'ses' ? 'sc' : 'es') })); // muda o estoque de carona
+      await assertSucceeds(passo(dono, acao, de, para, d));
+    }
+    // Compras e atendimento agem em todos os estoques.
+    await semear('chegada', x); await assertSucceeds(passo('com', 'chegou', 'chegada', 'envio', chegada)); await semear('avisar', x); await assertSucceeds(passo('ate', 'cliente_avisado', 'avisar', 'finalizado', { aberta: false, fechadaEm: agora }));
+  }
+  // Envio direto para outro estoque, sempre em "Separar e enviar".
+  const mandar = (u, de, para, d = {}) => passo(u, 'encaminhada', de, para, { comentario: { nome: PERFIS[u].nome, texto: 'motivo', em: agora }, ...d }, { detalhe: 'motivo' });
+  for (const de of ['previsao', 'cliente', 'chegada', 'envio', 'devolucao']) { await semear(de); await assertSucceeds(mandar('ate', de, 'envio', { estoque: 'separacao_sc' })); }
+  await semear('envio', { estoque: 'separacao_es' }); await assertSucceeds(mandar('ses', 'envio', 'envio', { estoque: 'separacao' }));
+  await semear('envio', { estoque: 'separacao_es' }); for (const e of ['compras', 'x', 7, null]) await assertFails(mandar('ses', 'envio', 'envio', { estoque: e })); await assertFails(mandar('ses', 'envio', 'envio'));
+  await assertFails(mandar('ses', 'envio', 'cliente', { estoque: 'separacao_sc' })); await assertFails(mandar('ses', 'envio', 'previsao', { estoque: 'separacao_sc' }));
+  // Administração cria os acessos dos estoques novos; setor inventado, não. Marcas: só quem recebe ou compra.
+  for (const [s, f] of [['separacao_es', assertSucceeds], ['separacao_sc', assertSucceeds], ['separacao_rj', assertFails]]) await f(setDoc(doc(como('adm'), 'perfis/novo'), { nome: 'N', setor: s, admin: false, ativo: true }));
 });
 test('enviar para outro setor: todos podem, em falta aberta e com o motivo', async () => {
   const mandar = (u, de, para, d = {}, hd = {}) => passo(u, 'encaminhada', de, para, { comentario: { nome: PERFIS[u]?.nome || 'X', texto: 'motivo', em: agora }, ...d }, hd && { detalhe: 'motivo', ...hd });
