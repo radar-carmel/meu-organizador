@@ -34,9 +34,16 @@ export const ACOES = {
   cliente_avisado:     { de: 'avisar', para: 'finalizado', botao: 'Cliente informado', feito: 'informou o cliente do envio' },
   devolvido:           { de: 'devolucao', para: 'cancelado', botao: 'Devolução concluída', feito: 'concluiu a devolução' },
   anulada:             { para: 'anulada', botao: 'Anular registro', feito: 'anulou o registro' },
+  encaminhada:         { feito: 'enviou para outro setor' },
   compras_trocada:     { feito: 'enviou para o outro setor de compras' },
   comentario:          { feito: 'comentou' }
 };
+
+// Envio direto, fora do fluxo: cada setor recebe na sua etapa de entrada.
+const ENTRADA = { separacao: 'envio', compras: 'previsao', compras_epi: 'previsao', atendimento: 'cliente' };
+// Entre os dois setores de compras a etapa não muda. Cancelamento pode voltar para o próprio atendimento.
+export const entradaEm = (f, setor) => ENTRADA[setor] === 'previsao' && ETAPAS[f.etapa].setor === 'compras' ? f.etapa : ENTRADA[setor];
+export const destinos = f => f.aberta ? Object.keys(ENTRADA).filter(s => s !== setorDe(f) || f.etapa === 'devolucao') : [];
 
 export const acoesDa = f => Object.entries(ACOES).filter(([, a]) => [].concat(a.de || []).includes(f.etapa) && (!a.quando || a.quando(f)));
 
@@ -47,7 +54,7 @@ export function situacao(f) {
     case 'cliente': return f.chegouEm ? 'O produto chegou. Atendimento está confirmando com o cliente antes do envio.'
       : `${f.previsao ? `Previsão de chegada: ${dataBR(f.previsao)}` : 'Sem previsão de chegada'}. Atendimento está consultando o cliente.`;
     case 'chegada': return `O cliente aguarda. ${f.previsao ? `Previsão de chegada: ${dataBR(f.previsao)}` : 'Sem previsão de chegada'}.`;
-    case 'envio': return 'O produto chegou. Separação vai enviar.';
+    case 'envio': return f.chegouEm ? 'O produto chegou. Separação vai enviar.' : 'Separação vai verificar e enviar.';
     case 'avisar': return 'Pedido enviado. Falta informar o cliente.';
     case 'devolucao': return 'O cliente não vai aguardar. Cancelamento em andamento.';
     case 'finalizado': return 'Pedido enviado e cliente informado.';

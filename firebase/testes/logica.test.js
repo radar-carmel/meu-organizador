@@ -76,6 +76,15 @@ test('número da nota é o mesmo escrito de várias formas', () => {
 test('arquivos da página com a mesma versão (senão: npm run versao)', () => {
   assert.deepEqual(usadas(), Array(4).fill(esperada()));
 });
+test('envio para outro setor: destinos e etapa de entrada', () => {
+  assert.deepEqual(L.destinos({ etapa: 'devolucao', aberta: true }), ['separacao', 'compras', 'compras_epi', 'atendimento']);
+  assert.deepEqual(L.destinos({ etapa: 'previsao', aberta: true }), ['separacao', 'compras_epi', 'atendimento']);
+  assert.deepEqual(L.destinos({ etapa: 'chegada', epi: true, aberta: true }), ['separacao', 'compras', 'atendimento']);
+  assert.deepEqual(L.destinos({ etapa: 'envio', aberta: true }), ['compras', 'compras_epi', 'atendimento']);
+  assert.deepEqual(L.destinos({ etapa: 'finalizado', aberta: false }), []);
+  assert.equal(L.entradaEm({ etapa: 'chegada' }, 'compras_epi'), 'chegada'); assert.equal(L.entradaEm({ etapa: 'devolucao' }, 'compras'), 'previsao');
+  assert.equal(L.entradaEm({ etapa: 'previsao' }, 'separacao'), 'envio'); assert.equal(L.entradaEm({ etapa: 'envio' }, 'atendimento'), 'cliente');
+});
 test('ações mudam quando o produto já chegou', () => {
   const ids = f => L.acoesDa(f).map(a => a[0]);
   assert.deepEqual(ids({ etapa: 'cliente' }), ['chegou_antes', 'cliente_aguarda', 'cliente_nao_aguarda']);

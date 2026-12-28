@@ -169,6 +169,25 @@ test('atendimento finaliza direto só quando o produto já chegou', async () => 
   await assertFails(passo('ate', 'ja_enviado', 'cliente', 'finalizado')); await assertFails(passo('ate', 'ja_enviado', 'cliente', 'envio')); await assertFails(passo('ate', 'ja_enviado', 'cliente', 'finalizado', fim, null));
   await assertSucceeds(passo('ate', 'ja_enviado', 'cliente', 'finalizado', fim));
 });
+test('enviar para outro setor: todos podem, em falta aberta e com o motivo', async () => {
+  const mandar = (u, de, para, d = {}, hd = {}) => passo(u, 'encaminhada', de, para, { comentario: { nome: PERFIS[u]?.nome || 'X', texto: 'motivo', em: agora }, ...d }, hd && { detalhe: 'motivo', ...hd });
+  for (const u of ['sep', 'com', 'epi', 'ate', 'log', 'adm']) { await semear('devolucao'); await assertSucceeds(mandar(u, 'devolucao', 'previsao')); }
+  await semear('devolucao'); for (const u of ['ina', 'estranho']) await assertFails(mandar(u, 'devolucao', 'previsao'));
+  for (const [de, para, d] of [['previsao', 'envio'], ['previsao', 'cliente'], ['chegada', 'envio'], ['envio', 'cliente'], ['avisar', 'envio'], ['cliente', 'previsao', { epi: true }], ['previsao', 'previsao', { epi: true }], ['chegada', 'chegada', { epi: true }]]) { await semear(de); await assertSucceeds(mandar('ate', de, para, d)); }
+  // Recusas: destino que não é entrada de setor, sem motivo no cartão ou no histórico, outros campos.
+  await semear('cliente'); for (const para of ['chegada', 'avisar', 'devolucao', 'finalizado', 'cancelado', 'anulada', 'cliente']) await assertFails(mandar('ate', 'cliente', para));
+  await assertFails(mandar('ate', 'cliente', 'previsao', {}, null)); await assertFails(passo('ate', 'encaminhada', 'cliente', 'previsao', {}, { detalhe: 'motivo' }));
+  await assertFails(mandar('ate', 'cliente', 'previsao', {}, { detalhe: 'outro' })); await assertFails(mandar('ate', 'cliente', 'previsao', { comentario: { nome: 'Outro', texto: 'motivo', em: agora } }));
+  for (const d of [{ nota: '9' }, { quantidade: 5 }, { previsao: '2026-12-30' }, { aberta: false }, { epi: 'sim' }, { chegouEm: agora }, { etapaDesde: passado }, { versao: 3 }]) await assertFails(mandar('ate', 'cliente', 'previsao', d));
+  await assertFails(mandar('ate', 'cliente', 'envio', { epi: true }));
+  // Voltando para compras, a chegada é desfeita; para os outros, continua.
+  await semear('envio', { chegouEm: passado }); await assertFails(mandar('sep', 'envio', 'previsao')); await assertFails(mandar('sep', 'envio', 'cliente', { chegouEm: null }));
+  await assertSucceeds(mandar('sep', 'envio', 'previsao', { chegouEm: null }));
+  await semear('envio', { chegouEm: passado }); await assertSucceeds(mandar('sep', 'envio', 'cliente'));
+  for (const e of ['finalizado', 'cancelado', 'anulada']) { await semear(e, { aberta: false, fechadaEm: passado }); for (const u of ['ate', 'adm', 'log']) await assertFails(mandar(u, e, 'previsao')); await assertFails(mandar('adm', e, 'previsao', { aberta: true, fechadaEm: null })); }
+  // Segunda resposta de compras: vale o horário da primeira.
+  await semear('previsao', { respondidaEm: passado }); await assertSucceeds(passo('com', 'previsao_informada', 'previsao', 'cliente', prev));
+});
 test('admin age em qualquer etapa, mas não pula etapas', async () => {
   await semear('envio'); await assertSucceeds(passo('adm', 'enviado', 'envio', 'avisar'));
   await semear('previsao'); await assertFails(passo('adm', 'enviado', 'previsao', 'finalizado', fim));

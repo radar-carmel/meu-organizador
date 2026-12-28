@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=c58f6b28ac';
-import * as L from './logica.js?v=c58f6b28ac';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=9839574eac';
+import * as L from './logica.js?v=9839574eac';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -260,7 +260,7 @@ function criarFalta(nota, item) {
   });
 }
 
-function mudar(falta, acao, { previsao = null, detalhe = '' } = {}) {
+function mudar(falta, acao, { previsao = null, detalhe = '', setor } = {}) {
   const ref = doc(db, 'faltas', falta.id);
   return runTransaction(db, async tx => {
     const s = await tx.get(ref);
@@ -268,7 +268,7 @@ function mudar(falta, acao, { previsao = null, detalhe = '' } = {}) {
     // Comentário não depende da etapa: vale mesmo que a falta tenha andado enquanto a pessoa escrevia.
     if (!f || (acao !== 'comentario' && f.versao !== falta.versao)) throw new Aviso('Outra pessoa acabou de mexer nesta falta. Confira como ela está agora.');
     const versao = f.versao + 1, novo = { versao };
-    const para = ACOES[acao].para || f.etapa;
+    const para = setor ? L.entradaEm(f, setor) : ACOES[acao].para || f.etapa;
     let marca = null;
     if (['chegou', 'chegou_antes', 'chegou_enviado'].includes(acao)) {
       const refM = doc(db, 'marcas', L.idMarca(f.marca));
@@ -290,7 +290,13 @@ function mudar(falta, acao, { previsao = null, detalhe = '' } = {}) {
       novo.primeiraPrevisao = f.primeiraPrevisao || previsao;
       detalhe = [L.dataBR(previsao), detalhe].filter(Boolean).join('. ');
     }
-    if (acao === 'previsao_informada') novo.respondidaEm = serverTimestamp();
+    if (acao === 'encaminhada') {
+      detalhe = `Para ${SETORES[setor]}. Motivo: ${detalhe}`;
+      novo.comentario = { nome: E.perfil.nome, texto: detalhe, em: serverTimestamp() }; // quem recebe vê o motivo no cartão
+      if (setor.startsWith('compras')) novo.epi = setor === 'compras_epi';
+      if (para === 'previsao') novo.chegouEm = null; // compras vai informar de novo
+    }
+    if (acao === 'previsao_informada' && !f.respondidaEm) novo.respondidaEm = serverTimestamp(); // vale a primeira resposta
     if (f.aberta && !ETAPAS[para].aberta) { novo.aberta = false; novo.fechadaEm = serverTimestamp(); }
     tx.update(ref, novo);
     tx.set(doc(ref, 'historico', String(versao)), historico(versao, acao, f.etapa, para, detalhe));
@@ -373,7 +379,7 @@ function cartaoFixo(f, titulo, etiqueta, texto) {
   const el = h('article', { class: 'cartao' },
     h('div', { class: 'cab' }, h('span', { class: 'nota' }, titulo), h('span', { class: 'tempo' }, etiqueta)),
     h('div', { class: 'meio' }, descricao(f), h('div', null, texto)),
-    h('div', { class: 'fim' }, h('button', { onclick: () => dialogoDetalhe(f, aoComentar) }, soConsulta() ? 'Detalhes e comentário' : 'Detalhes')));
+    h('div', { class: 'fim' }, botaoEnviar(f), h('button', { onclick: () => dialogoDetalhe(f, aoComentar) }, soConsulta() ? 'Detalhes e comentário' : 'Detalhes')));
   return el;
 }
 
@@ -391,10 +397,9 @@ function botoes(f) {
   return L.acoesDa(f).filter(([, a]) => pode(a, f)).map(([id, a], i) =>
     h('button', { class: i === 0 ? 'forte' : '', onclick: () => dialogoAcao(f, id) }, a.botao));
 }
-const outroCompras = f => SETORES[L.setorCompras({ epi: !f.epi })];
-const botaoTroca = f => (E.perfil.admin || ehCompras()) && h('button', { onclick: () => dialogoTroca(f) }, `Enviar para ${outroCompras(f)}`);
+const botaoEnviar = f => f.aberta && h('button', { onclick: () => dialogoEnviar(f) }, 'Enviar para outro setor');
 const cartao = (f, situacao) => h('article', { class: 'cartao' }, resumoCartao(f, situacao),
-  h('div', { class: 'fim' }, botoes(f), f.etapa === 'previsao' && botaoTroca(f), h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')));
+  h('div', { class: 'fim' }, botoes(f), botaoEnviar(f), h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')));
 
 // Lista de marcas para filtrar; devolve a escolhida, ou '' se ela não tem mais itens.
 function seletorMarca(id) {
@@ -654,13 +659,22 @@ function dialogoAcao(f, acao) {
   });
 }
 
-function dialogoTroca(f) {
-  const obs = h('textarea', { maxlength: 400, rows: 2 }), para = outroCompras(f);
-  formulario(`Enviar para ${para}`, [
+// Fora do fluxo: qualquer setor manda a falta para outro, sempre com o motivo.
+function dialogoEnviar(f) {
+  const motivo = h('textarea', { maxlength: 400, rows: 3, required: true }), aviso = h('small', { role: 'status' });
+  const setor = h('select', { required: true, onchange: () => {
+    const para = setor.value && L.entradaEm(f, setor.value);
+    aviso.textContent = !para ? '' : `Vai para: ${SETORES[setor.value]}, em "${ETAPAS[para].nome}".${para === 'previsao' && f.chegouEm ? ' A chegada registrada será desfeita.' : ''}`;
+  } }, h('option', { value: '' }, 'Escolha o setor'), L.destinos(f).map(s => h('option', { value: s }, SETORES[s])));
+  formulario('Enviar para outro setor', [
     h('p', null, h('strong', null, `Nota ${f.nota}`), h('br'), `${f.produto} · ${f.quantidade} un.`),
-    campo('Observação, se precisar (não escreva dados do cliente)', obs),
-    h('small', null, `A falta sai de ${SETORES[L.setorCompras(f)]} e passa para ${para}, na mesma etapa.`)
-  ], 'Confirmar', async () => { await mudar(f, 'compras_trocada', { detalhe: obs.value.trim() }); avisar(`Enviada para ${para}.`); });
+    campo('Setor', setor), campo('Motivo (não escreva dados do cliente)', motivo), aviso
+  ], 'Confirmar', async () => {
+    const detalhe = motivo.value.trim();
+    if (!detalhe) throw new Aviso('Informe o motivo.');
+    await mudar(f, 'encaminhada', { detalhe, setor: setor.value });
+    avisar(`Enviada para ${SETORES[setor.value]}.`);
+  });
 }
 
 const LOTES = { previsao_informada: 'Previsão para', previsao_alterada: 'Nova data para', chegou: 'Chegaram:' };
@@ -694,11 +708,11 @@ function dialogoDetalhe(f, aoComentar) {
   const texto = h('input', { maxlength: 400, 'aria-label': 'Comentário', placeholder: 'Comentário (sem dados do cliente)' });
   const d = abrirDialogo(`Nota ${f.nota}`, [
     h('dl', { class: 'dados' }, [['Produto', f.produto], ['SKU', f.sku || 'não informado'], ['Marca', f.marca || 'não informada'], ['Quantidade', f.quantidade],
-      ['Etapa', ETAPAS[f.etapa].nome], ['Previsão', f.respondidaEm ? L.dataBR(f.previsao) : f.chegouEm ? 'chegou antes da previsão de compras' : 'aguardando compras'], ['Observação', f.observacao]]
+      ['Etapa', ETAPAS[f.etapa].nome], ['Previsão', f.etapa === 'previsao' ? 'aguardando compras' : f.respondidaEm ? L.dataBR(f.previsao) : f.chegouEm ? 'chegou antes da previsão de compras' : 'aguardando compras'], ['Observação', f.observacao]]
       .filter(x => x[1] !== '').map(([a, b]) => [h('dt', null, a), h('dd', null, String(b))])),
     f.foraCatalogo && h('div', null, h('span', { class: 'selo' }, 'Produto fora do catálogo')),
     prazo(f.marca),
-    h('div', { class: 'linha' }, [...botoes(f), f.aberta && botaoTroca(f)].filter(Boolean).map(b => { b.addEventListener('click', () => d.close()); return b; })),
+    h('div', { class: 'linha' }, [...botoes(f), botaoEnviar(f)].filter(Boolean).map(b => { b.addEventListener('click', () => d.close()); return b; })),
     h('h3', null, 'Histórico'), lista,
     h('form', { class: 'comentar', onsubmit: ev => {
       ev.preventDefault();

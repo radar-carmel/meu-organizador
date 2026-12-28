@@ -36,6 +36,8 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
     if (antes) await antes(p.locator('dialog'));
     await p.locator('dialog').getByRole('button', { name: 'Confirmar' }).click(); await p.locator('dialog').waitFor({ state: 'detached' });
   };
+  const enviar = (p, nota, setor, motivo) => agir(p, nota, 'Enviar para outro setor', '', async d => { await d.getByLabel('Setor').selectOption({ label: setor }); await d.getByLabel('Motivo').fill(motivo); });
+  const enviar2 = async (p, setor, motivo) => { await p.locator('main article').getByRole('button', { name: 'Enviar para outro setor' }).click(); const d = p.locator('dialog'); await d.getByLabel('Setor').selectOption({ label: setor }); await d.getByLabel('Motivo').fill(motivo); await d.getByRole('button', { name: 'Confirmar' }).click(); await d.waitFor({ state: 'detached' }); };
   const dia = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, 0)}-${String(d.getDate()).padStart(2, 0)}`; };
 
   const adm = await pessoa(); await foto(adm, '00-entrar');
@@ -198,7 +200,7 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await buscar(' 48210 '); await visivel(log, '2 produtos registrados'); assert.equal(await log.getByText('Pedido enviado e cliente informado.').count(), 2);
   await buscar('48240'); await visivel(log, 'Compras está verificando'); await foto(log, '16-consulta');
   await log.locator('main article').getByRole('button', { name: 'Detalhes e comentário' }).click(); await visivel(log, 'registrou a falta');
-  assert.deepEqual(await log.locator('dialog button').allTextContents(), ['Comentar', 'Fechar']); await log.getByLabel('Comentário').fill('Coleta marcada para sexta'); await foto(log, '29-logistica-comentario');
+  assert.deepEqual(await log.locator('dialog button').allTextContents(), ['Enviar para outro setor', 'Comentar', 'Fechar']); await log.getByLabel('Comentário').fill('Coleta marcada para sexta'); await foto(log, '29-logistica-comentario');
   await log.locator('dialog').getByRole('button', { name: 'Comentar' }).click(); await visivel(log, 'Comentário salvo.'); await log.locator('dialog').waitFor({ state: 'detached' });
   await log.locator('main article .comentario', { hasText: 'Lia, ' }).waitFor(); await cartao(com, '48240').locator('.comentario', { hasText: 'Coleta marcada para sexta' }).waitFor(); await cartao(com, '48240').scrollIntoViewIfNeeded(); await foto(com, '30-compras-ve-comentario');
   await cartao(com, '48240').getByRole('button', { name: 'Detalhes' }).click(); await visivel(com, 'comentou: Coleta marcada'); await com.locator('dialog').getByRole('button', { name: 'Fechar' }).click();
@@ -220,8 +222,8 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await registrar('48260', [['suporte', 4]]); await cartao(eva, '48260').waitFor(); await foto(eva, '19-compras-epi');
   await ir(eva, 'Painel geral'); assert.equal(await eva.locator('.coluna .cartao').count(), 2); await ir(eva, 'Minha fila');
   assert.equal(await cartao(com, '48260').count(), 0); await ir(com, 'Painel geral'); assert.equal(await com.locator('main').getByText(/Nota 482[46]0/).count(), 0); await ir(com, 'Minha fila');
-  await agir(eva, '48260', 'Enviar para Compras geral'); await cartao(com, '48260').waitFor(); await cartao(eva, '48260').waitFor({ state: 'detached' });
-  await agir(com, '48260', 'Enviar para Compras EPI'); await cartao(eva, '48260').waitFor(); await cartao(com, '48260').waitFor({ state: 'detached' });
+  await enviar(eva, '48260', 'Compras geral', 'Não é EPI'); await cartao(com, '48260').waitFor(); await cartao(eva, '48260').waitFor({ state: 'detached' });
+  await enviar(com, '48260', 'Compras EPI', 'É EPI, sim'); await cartao(eva, '48260').waitFor(); await cartao(com, '48260').waitFor({ state: 'detached' });
   await agir(eva, '48260', 'Informar previsão', '', d => d.getByLabel('Sem previsão').check()); await ir(ate, 'Minha fila'); await cartao(ate, '48260').waitFor(); ok('compras EPI e geral separadas, com troca de setor');
   // Marcas de EPI vistas de outro aparelho, que tinha a lista antiga guardada.
   const adm2 = await pessoa(), caixa = (p, m) => p.locator('.escolhas').getByLabel(m); await entrar(adm2, 'admin@example.com', 'admin-1234'); await visivel(adm2, 'Minha fila');
@@ -251,6 +253,23 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   assert.deepEqual(await ate.locator('main article').first().locator('button').allTextContents(), ['Detalhes']); await consultar('48260'); await visivel(ate, '1 produto registrado'); await foto(ate, '27-atendimento-consulta');
   const vista = ate.viewportSize(); await ate.setViewportSize({ width: 390, height: 844 }); await largura(ate, 'consulta do atendimento'); await foto(ate, '28-atendimento-consulta-celular'); await ate.setViewportSize(vista);
   await ate.context().setOffline(true); await consultar('48222'); await visivel(ate, 'Não foi possível buscar'); await ate.context().setOffline(false); await visivel(ate, 'Nota 48222'); await ir(ate, 'Minha fila'); ok('atendimento consulta nota encerrada');
+
+  // Fora do fluxo: ficou sem previsão e foi para cancelamento, mas depois a previsão apareceu.
+  await registrar('48290', [['00102', 2]]); await agir(com, '48290', 'Informar previsão', '', d => d.getByLabel('Sem previsão').check()); await agir(ate, '48290', 'Não aguarda');
+  await cartao(ate, '48290').getByRole('button', { name: 'Enviar para outro setor' }).click(); const dEnv = ate.locator('dialog'); assert.deepEqual(await dEnv.getByLabel('Setor').locator('option').allTextContents(), ['Escolha o setor', 'Separação', 'Compras geral', 'Compras EPI', 'Atendimento']);
+  await dEnv.getByRole('button', { name: 'Confirmar' }).click(); await dEnv.waitFor(); await dEnv.getByLabel('Setor').selectOption('compras'); await dEnv.getByText('Vai para: Compras geral, em "Verificar previsão".').waitFor();
+  await dEnv.getByLabel('Motivo').fill('   '); await dEnv.getByRole('button', { name: 'Confirmar' }).click(); await visivel(ate, 'Informe o motivo.'); await dEnv.getByLabel('Motivo').fill('Saiu a previsão e o cliente vai aguardar'); await foto(ate, '37-enviar-setor');
+  await dEnv.getByRole('button', { name: 'Confirmar' }).dblclick(); await cartao(ate, '48290').waitFor({ state: 'detached' });
+  await cartao(com, '48290').locator('.comentario', { hasText: 'Para Compras geral. Motivo: Saiu a previsão' }).waitFor(); await cartao(com, '48290').scrollIntoViewIfNeeded(); await foto(com, '38-recebido-com-motivo');
+  await agir(com, '48290', 'Informar previsão', '', d => d.getByLabel('Data prevista').fill(dia(6))); await cartao(ate, '48290').getByText(dia(6).split('-').reverse().join('/')).waitFor(); await agir(ate, '48290', 'Cliente aguarda'); ok('cancelamento volta para compras com o motivo e segue');
+  // Compras, separação e logística também mandam; voltando para compras, a chegada é desfeita.
+  await ir(com, 'Chegadas'); await agir(com, '48290', 'Produto chegou'); await ir(com, 'Minha fila'); await ir(sep, 'Minha fila'); await enviar(sep, '48290', 'Compras geral', 'Veio o produto errado'); await cartao(com, '48290').locator('.comentario', { hasText: 'Veio o produto errado' }).waitFor();
+  await sep.locator('#chegando article', { hasText: 'Nota 48290' }).waitFor(); await enviar(com, '48290', 'Separação', 'Tem no estoque, pode enviar'); await cartao(sep, '48290').getByRole('button', { name: 'Pedido enviado' }).waitFor(); await foto(sep, '39-separacao-recebeu');
+  const log3 = await pessoa(); await entrar(log3, 'lia', 'senha-lia'); await log3.getByLabel('Número da nota').fill('48290'); await log3.getByRole('button', { name: 'Buscar' }).click(); await visivel(log3, 'Separação vai verificar e enviar.'); await foto(log3, '40-logistica-enviar');
+  await enviar2(log3, 'Atendimento', 'Confirmar o endereço'); await cartao(ate, '48290').locator('.comentario', { hasText: 'Confirmar o endereço' }).waitFor(); await log3.reload(); await log3.getByLabel('Número da nota').fill('48290'); await log3.getByRole('button', { name: 'Buscar' }).click(); await visivel(log3, 'Atendimento está consultando');
+  await log3.getByLabel('Número da nota').fill('48255'); await log3.getByRole('button', { name: 'Buscar' }).click(); await visivel(log3, 'Nota 48255'); await visivel(log3, 'Finalizado'); assert.equal(await log3.getByRole('button', { name: 'Enviar para outro setor' }).count(), 0); await log3.context().close();
+  await cartao(ate, '48290').getByRole('button', { name: 'Detalhes' }).click(); await visivel(ate, 'enviou para outro setor: Para Compras geral. Motivo: Saiu a previsão'); await ate.locator('dialog').getByRole('button', { name: 'Fechar' }).click();
+  await agir(ate, '48290', 'Não aguarda'); await agir(ate, '48290', 'Devolução concluída'); ok('todos os setores enviam para outro; encerrada não');
 
   // Vários de uma vez, com a mesma nota escrita de formas diferentes.
   await registrar('NF 000.048.270', [['00101', 1], ['00102', 2]]); await registrar('48271', [['00103', 3]]);
