@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=576f08618b';
-import * as L from './logica.js?v=576f08618b';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=5b5202a56f';
+import * as L from './logica.js?v=5b5202a56f';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');

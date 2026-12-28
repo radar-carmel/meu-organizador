@@ -25,6 +25,7 @@ export const ACOES = {
   chegou_antes:        { de: ['previsao', 'cliente'], para: 'cliente', setor: 'separacao', quando: f => !f.chegouEm, botao: 'Produto chegou', feito: 'registrou que o produto chegou antes da resposta do cliente' },
   cliente_aguarda:     { de: 'cliente', quando: f => !f.chegouEm, para: 'chegada', botao: 'Cliente aguarda', feito: 'confirmou que o cliente aguarda' },
   solicitar_envio:     { de: 'cliente', para: 'envio', quando: f => !!f.chegouEm, botao: 'Solicitar envio', feito: 'confirmou com o cliente e solicitou o envio' },
+  ja_enviado:          { de: 'cliente', para: 'finalizado', quando: f => !!f.chegouEm, botao: 'Já foi enviado, finalizar', feito: 'informou o cliente e finalizou, porque o pedido já tinha sido enviado' },
   cliente_nao_aguarda: { de: 'cliente', para: 'devolucao', botao: 'Não aguarda', feito: 'informou que o cliente não aguarda' },
   chegou:              { de: 'chegada', para: 'envio', botao: 'Produto chegou', feito: 'registrou a chegada do produto' },
   previsao_alterada:   { de: 'chegada', para: 'cliente', botao: 'Data mudou', feito: 'mudou a previsão' },

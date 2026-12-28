@@ -159,6 +159,16 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   const sobra = await sep.evaluate(() => { const n = document.querySelector('nav'), c = document.getElementById('contador'), t = c.textContent; c.textContent = '28'; const s = n.scrollWidth - n.clientWidth; c.textContent = t; return s; }); assert.ok(sobra <= 0, 'abas cortadas no celular: ' + sobra); await agir(sep, '48250', 'Pedido enviado');
   await agir(ate, '48250', 'Cliente informado'); ok('chegou antes: atendimento confirma, solicita o envio e finaliza');
 
+  // A separação marcou a chegada, mas já enviou: o atendimento finaliza direto.
+  await registrar('48255', [['20455', 1]]); await cartao(ate, '48255').waitFor({ state: 'detached' }); await ir(sep, 'Minha fila'); await agir(sep, '48255', 'Produto chegou');
+  const jaFoi = cartao(ate, '48255'); await jaFoi.waitFor(); await jaFoi.scrollIntoViewIfNeeded(); await foto(ate, '34-ja-enviado'); await largura(ate, 'já enviado');
+  await ate.setViewportSize({ width: 1024, height: 768 }); await largura(ate, 'já enviado no computador'); await foto(ate, '36-ja-enviado-computador'); await ate.setViewportSize({ width: 390, height: 844 });
+  await jaFoi.getByRole('button', { name: 'Já foi enviado, finalizar' }).click(); await ate.locator('dialog').getByText('Esta falta será encerrada.').waitFor(); await foto(ate, '35-ja-enviado-confirmar');
+  await ate.locator('dialog').getByRole('button', { name: 'Voltar' }).click(); await jaFoi.waitFor(); await jaFoi.getByRole('button', { name: 'Já foi enviado, finalizar' }).click();
+  await ate.locator('dialog').getByRole('button', { name: 'Confirmar' }).dblclick(); await jaFoi.waitFor({ state: 'detached' }); await ate.reload(); await visivel(ate, 'Minha fila'); assert.equal(await jaFoi.count(), 0);
+  await ir(ate, 'Consultar nota'); await ate.getByLabel('Número da nota').fill('48255'); await ate.getByRole('button', { name: 'Buscar' }).click(); await visivel(ate, 'Pedido enviado e cliente informado.');
+  await ate.locator('main article').getByRole('button', { name: 'Detalhes' }).click(); await visivel(ate, 'porque o pedido já tinha sido enviado'); await ate.locator('dialog').getByRole('button', { name: 'Fechar' }).click(); await ir(ate, 'Minha fila'); ok('produto já enviado: atendimento finaliza direto');
+
   // Duas pessoas na mesma falta: a segunda é recusada.
   await cartao(ate, '48222').getByRole('button', { name: 'Cliente aguarda' }).click();
   await agir((await ir(adm, 'Minha fila'), adm), '48222', 'Não aguarda');

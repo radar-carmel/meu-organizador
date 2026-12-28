@@ -58,6 +58,7 @@ service cloud.firestore {
           'chegou_enviado':      ['separacao', 'chegada', 'avisar', ['chegouEm']],
           'chegou_antes':        ['separacao', 'cliente', 'cliente', ['chegouEm']],
           'solicitar_envio':     ['atendimento', 'cliente', 'envio', []],
+          'ja_enviado':          ['atendimento', 'cliente', 'finalizado', ['aberta', 'fechadaEm']],
           'cliente_aguarda':     ['atendimento', 'cliente', 'chegada', []],
           'cliente_nao_aguarda': ['atendimento', 'cliente', 'devolucao', []],
           'devolvido':           ['atendimento', 'devolucao', 'cancelado', ['aberta', 'fechadaEm']],
@@ -75,6 +76,7 @@ service cloud.firestore {
           || (acao == 'chegou_antes' && o.chegouEm == null && n.chegouEm == request.time)
           || (acao in ['chegou', 'chegou_enviado'] && n.chegouEm == request.time)
           || (acao in ['cliente_avisado', 'devolvido'] && fechou(n))
+          || (acao == 'ja_enviado' && o.chegouEm != null && fechou(n))
           || (acao in ['previsao_informada', 'previsao_alterada']
             && dataOuVazio(n.previsao)
             && n.primeiraPrevisao == (o.primeiraPrevisao != null ? o.primeiraPrevisao : n.previsao)

@@ -79,7 +79,7 @@ test('arquivos da página com a mesma versão (senão: npm run versao)', () => {
 test('ações mudam quando o produto já chegou', () => {
   const ids = f => L.acoesDa(f).map(a => a[0]);
   assert.deepEqual(ids({ etapa: 'cliente' }), ['chegou_antes', 'cliente_aguarda', 'cliente_nao_aguarda']);
-  assert.deepEqual(ids({ etapa: 'cliente', chegouEm: new Date() }), ['solicitar_envio', 'cliente_nao_aguarda']);
+  assert.deepEqual(ids({ etapa: 'cliente', chegouEm: new Date() }), ['solicitar_envio', 'ja_enviado', 'cliente_nao_aguarda']);
   assert.deepEqual(ids({ etapa: 'finalizado' }), []);
 });
 test('prazo real da marca', () => {

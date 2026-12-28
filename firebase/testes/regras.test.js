@@ -161,6 +161,14 @@ test('envio só é solicitado com o produto na casa; aguardar, só sem ele', asy
   for (const e of ['previsao', 'cliente']) { await semear(e); await assertFails(passo('sep', 'chegou_enviado', e, 'avisar', { chegouEm: agora })); }
   await semear('envio'); await assertFails(passo('sep', 'chegou_antes', 'envio', 'cliente', { chegouEm: agora }));
 });
+test('atendimento finaliza direto só quando o produto já chegou', async () => {
+  await semear('cliente'); for (const u of ['ate', 'adm']) await assertFails(passo(u, 'ja_enviado', 'cliente', 'finalizado', fim));
+  for (const e of ['previsao', 'chegada', 'envio', 'devolucao']) { await semear(e, { chegouEm: passado }); await assertFails(passo('ate', 'ja_enviado', e, 'finalizado', fim)); }
+  await semear('cliente', { chegouEm: passado });
+  for (const u of ['sep', 'com', 'log', 'ina', 'estranho']) await assertFails(passo(u, 'ja_enviado', 'cliente', 'finalizado', fim));
+  await assertFails(passo('ate', 'ja_enviado', 'cliente', 'finalizado')); await assertFails(passo('ate', 'ja_enviado', 'cliente', 'envio')); await assertFails(passo('ate', 'ja_enviado', 'cliente', 'finalizado', fim, null));
+  await assertSucceeds(passo('ate', 'ja_enviado', 'cliente', 'finalizado', fim));
+});
 test('admin age em qualquer etapa, mas não pula etapas', async () => {
   await semear('envio'); await assertSucceeds(passo('adm', 'enviado', 'envio', 'avisar'));
   await semear('previsao'); await assertFails(passo('adm', 'enviado', 'previsao', 'finalizado', fim));
