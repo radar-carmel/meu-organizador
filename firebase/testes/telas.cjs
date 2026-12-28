@@ -162,7 +162,7 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   // A separação marcou a chegada, mas já enviou: o atendimento finaliza direto.
   await registrar('48255', [['20455', 1]]); await cartao(ate, '48255').waitFor({ state: 'detached' }); await ir(sep, 'Minha fila'); await agir(sep, '48255', 'Produto chegou');
   const jaFoi = cartao(ate, '48255'); await jaFoi.waitFor(); await jaFoi.scrollIntoViewIfNeeded(); await foto(ate, '34-ja-enviado'); await largura(ate, 'já enviado');
-  await ate.setViewportSize({ width: 1024, height: 768 }); await largura(ate, 'já enviado no computador'); await foto(ate, '36-ja-enviado-computador'); await ate.setViewportSize({ width: 390, height: 844 });
+  await ate.setViewportSize({ width: 1024, height: 768 }); await largura(ate, 'já enviado no computador'); assert.ok((await jaFoi.locator('.meio').boundingBox()).width > 300, 'texto do cartão espremido'); await foto(ate, '36-ja-enviado-computador'); await ate.setViewportSize({ width: 390, height: 844 });
   await jaFoi.getByRole('button', { name: 'Já foi enviado, finalizar' }).click(); await ate.locator('dialog').getByText('Esta falta será encerrada.').waitFor(); await foto(ate, '35-ja-enviado-confirmar');
   await ate.locator('dialog').getByRole('button', { name: 'Voltar' }).click(); await jaFoi.waitFor(); await jaFoi.getByRole('button', { name: 'Já foi enviado, finalizar' }).click();
   await ate.locator('dialog').getByRole('button', { name: 'Confirmar' }).dblclick(); await jaFoi.waitFor({ state: 'detached' }); await ate.reload(); await visivel(ate, 'Minha fila'); assert.equal(await jaFoi.count(), 0);
