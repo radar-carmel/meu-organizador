@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=4f71666f21';
-import * as L from './logica.js?v=4f71666f21';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=d9a69941c5';
+import * as L from './logica.js?v=d9a69941c5';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -151,7 +151,7 @@ function carregarPerfil(u) {
     }
     const antes = E.perfil, primeira = !antes;
     E.perfil = { uid: u.uid, ...s.data() };
-    if (antes && (antes.setor !== E.perfil.setor || antes.admin !== E.perfil.admin)) return location.reload(); // telas do novo setor
+    if (antes && (antes.setor !== E.perfil.setor || antes.admin !== E.perfil.admin || String(antes.recebe || '') !== String(E.perfil.recebe || ''))) return location.reload(); // telas do novo setor
     if (primeira) { montar(); assinar(); }
   }, e => signOut(auth).then(() => telaEntrar(traduzir(e))))];
 }
@@ -190,8 +190,9 @@ const soConsulta = () => E.perfil.setor === 'logistica' && !E.perfil.admin;
 const ehCompras = () => !E.perfil.admin && ['compras', 'compras_epi'].includes(E.perfil.setor);
 const ehSeparacao = () => !E.perfil.admin && L.ESTOQUES.includes(E.perfil.setor);
 // Cada compras e cada separação só vê o que é seu.
-const visivel = f => ehCompras() ? L.setorCompras(f) === E.perfil.setor : !ehSeparacao() || L.estoqueDe(f) === E.perfil.setor;
-const pode = (a, f) => E.perfil.admin || (a.setor ? L.donoDe(f, a.setor) : L.setorDe(f, a.de)) === E.perfil.setor;
+const informaChegada = f => !!E.perfil.recebe?.includes(L.estoqueDe(f)); // compras que recebe por um estoque
+const visivel = f => ehCompras() ? L.setorCompras(f) === E.perfil.setor || (informaChegada(f) && aguardaChegar(f)) : !ehSeparacao() || L.estoqueDe(f) === E.perfil.setor;
+const pode = (a, f) => E.perfil.admin || (a.setor ? L.donoDe(f, a.setor) : L.setorDe(f, a.de)) === E.perfil.setor || (!!a.recebe && informaChegada(f));
 const minhaFila = () => E.faltas.filter(f => {
   if (!exigeAcao(f)) return false;
   const setor = L.setorDe(f);
@@ -373,7 +374,7 @@ const etiquetaTempo = f => {
 const mesmaNota = f => E.faltas.filter(x => x.nota === f.nota && x.id !== f.id).length;
 
 const descricao = f => h('div', null, h('div', { class: 'produto' }, f.produto),
-  h('small', null, [f.sku && `SKU ${f.sku}`, f.marca, f.epi && !ehCompras() && 'EPI', `${f.quantidade} un.`, !ehSeparacao() && SETORES[L.estoqueDe(f)]].filter(Boolean).join(' · ')),
+  h('small', null, [f.sku && `SKU ${f.sku}`, f.marca, f.epi && E.perfil.setor !== 'compras_epi' && 'EPI', `${f.quantidade} un.`, !ehSeparacao() && SETORES[L.estoqueDe(f)]].filter(Boolean).join(' · ')),
   f.comentario && h('div', { class: 'comentario' }, h('strong', null, f.comentario.nome), `, ${f.comentario.em?.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) || 'agora'}: ${f.comentario.texto}`));
 // Cartão só de leitura: consulta e encerradas.
 function cartaoFixo(f, titulo, etiqueta, texto) {
@@ -425,16 +426,16 @@ const aguardaChegar = f => f.etapa in ESPERA && !f.chegouEm;
 function telaFila(main) {
   const compras = ehCompras() || E.perfil.admin;
   // Quem recebe a mercadoria tem, embaixo das tarefas, tudo o que está para chegar.
-  const setorDaFila = () => E.perfil.admin ? E.setorFila : E.perfil.setor, recebe = () => L.ESTOQUES.includes(setorDaFila());
+  const recebidos = () => { const s = E.perfil.admin ? E.setorFila : E.perfil.setor; return L.ESTOQUES.includes(s) ? [s] : !E.perfil.admin && E.perfil.recebe || []; };
   const lista = h('div');
   const filtro = E.perfil.admin && h('select', { 'aria-label': 'Setor', onchange: ev => { E.setorFila = ev.target.value; contar(); desenhar(); } },
     h('option', { value: '' }, 'Todos os setores'), L.COM_FILA.map(s => h('option', { value: s, selected: s === E.setorFila }, SETORES[s])));
   const agrupar = compras && h('label', { class: 'marcar' }, h('input', { type: 'checkbox', checked: E.agrupar, onchange: ev => { E.agrupar = ev.target.checked; desenhar(); } }), 'Agrupar por marca');
-  const marca = (compras || recebe()) && seletorMarca('marcafila');
+  const marca = (compras || recebidos().length) && seletorMarca('marcafila');
   main.append(topo('Minha fila', filtro, marca && marca.el, agrupar), lista);
   desenhar = () => {
     if (!E.carregou) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Carregando…'));
-    const toda = minhaFila(), chegando = recebe() ? L.porPrevisao(E.faltas.filter(f => aguardaChegar(f) && L.estoqueDe(f) === setorDaFila())) : [];
+    const toda = minhaFila(), chegando = L.porPrevisao(E.faltas.filter(f => aguardaChegar(f) && recebidos().includes(L.estoqueDe(f)) && !toda.includes(f)));
     const id = marca && marca.escolhida(L.porMarca([...toda, ...chegando])), daMarca = f => !id || L.idMarca(f.marca) === id;
     const fila = toda.filter(daMarca), esperando = chegando.filter(daMarca);
     if (!fila.length && !esperando.length) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Nada pendente para o seu setor.'));
@@ -447,8 +448,8 @@ function telaFila(main) {
             h('button', { onclick: () => copiar(L.listaDaMarca(g.nome, g.faltas)) }, 'Copiar lista'),
             g.faltas.length > 1 && h('button', { onclick: () => dialogoLote(g, g.faltas, 'previsao_informada') }, 'Mesma previsão para vários'))),
         h('div', { class: 'lista' }, g.faltas.map(cartao)))),
-      ...(outras.length ? [h('section', { class: 'grupo' }, verificar.length || esperando.length ? h('div', { class: 'topo' }, h('h2', null, verificar.length ? 'Outras pendências' : `${ETAPAS.envio.nome} (${outras.length})`)) : null, h('div', { class: 'lista' }, outras.map(cartao)))] : []),
-      ...(esperando.length ? [h('section', { class: 'grupo', id: 'chegando' }, h('div', { class: 'topo' }, h('h2', null, `Aguardando chegada (${esperando.length})`)), h('div', { class: 'lista' }, esperando.map(f => cartao(f, ESPERA[f.etapa]))))] : []));
+      ...(outras.length ? [h('section', { class: 'grupo' }, verificar.length || esperando.length ? h('div', { class: 'topo' }, h('h2', null, verificar.length ? 'Outras pendências' : `${ehCompras() ? 'Pendências' : ETAPAS.envio.nome} (${outras.length})`)) : null, h('div', { class: 'lista' }, outras.map(cartao)))] : []),
+      ...(esperando.length ? [h('section', { class: 'grupo', id: 'chegando' }, h('div', { class: 'topo' }, h('h2', null, `Aguardando chegada${ehCompras() ? ` em ${recebidos().map(s => SETORES[s]).join(', ')}` : ''} (${esperando.length})`)), h('div', { class: 'lista' }, esperando.map(f => cartao(f, ESPERA[f.etapa]))))] : []));
   };
   desenhar();
 }
@@ -460,7 +461,7 @@ function telaChegadas(main) {
   main.append(topo('Aguardando chegada', marca.el), lista);
   desenhar = () => {
     if (!E.carregou) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Carregando…'));
-    const grupos = L.chegadasPorMarca(E.faltas.filter(f => aguardaChegar(f) && (!ehCompras() || f.etapa === 'chegada'))), id = marca.escolhida(grupos);
+    const grupos = L.chegadasPorMarca(E.faltas.filter(f => aguardaChegar(f) && (!ehCompras() || f.etapa === 'chegada' || informaChegada(f)))), id = marca.escolhida(grupos);
     const vis = grupos.filter(g => !id || g.id === id);
     if (!vis.length) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Nenhum produto aguardando chegada.'));
     lista.replaceChildren(...vis.map(g => h('section', { class: 'grupo' },
@@ -473,10 +474,11 @@ function telaChegadas(main) {
 
 // Compras resolve de uma vez os itens da marca que o cliente está aguardando.
 function variasChegadas(g) {
-  const juntas = g.faltas.filter(f => f.etapa === 'chegada');
-  return (E.perfil.admin || ehCompras()) && juntas.length > 1 && h('div', { class: 'linha' },
-    h('button', { onclick: () => dialogoLote(g, juntas, 'chegou') }, 'Chegaram vários'),
-    h('button', { onclick: () => dialogoLote(g, juntas, 'previsao_alterada') }, 'Data mudou para vários'));
+  const lote = (acao, texto) => {
+    const juntas = g.faltas.filter(f => f.etapa === 'chegada' && pode(ACOES[acao], f));
+    return juntas.length > 1 && h('button', { onclick: () => dialogoLote(g, juntas, acao) }, texto);
+  };
+  return h('div', { class: 'linha' }, lote('chegou', 'Chegaram vários'), lote('previsao_alterada', 'Data mudou para vários'));
 }
 
 async function copiar(texto) {
@@ -520,7 +522,7 @@ function telaPainel(main) {
   const marcas = h('select', { id: 'marca', 'aria-label': 'Marca', onchange: ev => { E.marca = ev.target.value; desenhar(); } });
   const abas = h('div', { class: 'abas' }), quadro = h('div', { class: 'quadro' }), antigas = h('div', { class: 'lista' });
   let ultimo = null;
-  const dono = s => (s === 'compras' && ehCompras()) || (s === 'separacao' && ehSeparacao()) ? SETORES[E.perfil.setor] : s === 'compras' ? 'Compras' : SETORES[s];
+  const dono = s => (s === 'compras' && ehCompras() && !E.perfil.recebe?.length) || (s === 'separacao' && ehSeparacao()) ? SETORES[E.perfil.setor] : s === 'compras' ? 'Compras' : SETORES[s];
   const mais = h('button', { onclick: ev => executar(ev.target, async () => {
     const s = await getDocs(query(collection(db, 'faltas'), orderBy('fechadaEm', 'desc'), ...(ultimo ? [startAfter(ultimo)] : []), limit(30)));
     ultimo = s.docs.at(-1) || ultimo;
@@ -944,29 +946,37 @@ async function criarConta(usuario, senha, dados, anterior) {
 function telaEquipe(main) {
   const lista = h('div', { class: 'painel' });
   const opcoes = atual => h('select', null, [...L.COM_FILA, 'logistica'].map(s => h('option', { value: s, selected: s === atual }, SETORES[s])));
+  // Uma pessoa de compras pode informar a chegada por um estoque, com qualquer marca.
+  const campoRecebe = (setor, atual = []) => {
+    const caixas = L.ESTOQUES.map(s => [s, h('input', { type: 'checkbox', checked: atual.includes(s) })]);
+    const el = h('div', { role: 'group', 'aria-label': 'Informa a chegada dos produtos de' }, h('strong', null, 'Informa a chegada dos produtos de'), caixas.map(([s, c]) => h('label', { class: 'marcar' }, c, SETORES[s])));
+    const compras = () => setor.value.startsWith('compras'), ajustar = () => { el.hidden = !compras(); };
+    setor.addEventListener('change', ajustar); ajustar();
+    return { el, ler: () => compras() ? caixas.filter(([, c]) => c.checked).map(([s]) => s) : [] };
+  };
   const campoSenha = () => h('input', { type: 'text', minlength: 8, maxlength: 60, required: true, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
 
   function nova() {
     const nome = h('input', { maxlength: 60, required: true, autocomplete: 'off' });
     const usuario = h('input', { required: true, pattern: '[a-z0-9._\\-]{3,30}', title: 'De 3 a 30 letras minúsculas, números, ponto ou traço', autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false' });
-    const senha = campoSenha(), setor = opcoes();
-    formulario('Novo acesso', [campo('Nome', nome), campo('Usuário (sem espaço nem acento)', usuario), campo('Senha (mínimo 8 caracteres)', senha), campo('Setor', setor),
+    const senha = campoSenha(), setor = opcoes(), recebe = campoRecebe(setor);
+    formulario('Novo acesso', [campo('Nome', nome), campo('Usuário (sem espaço nem acento)', usuario), campo('Senha (mínimo 8 caracteres)', senha), campo('Setor', setor), recebe.el,
       h('small', null, 'Anote a senha: depois de salva, ela não pode ser vista de novo, só trocada.')], 'Criar acesso', async () => {
-      await criarConta(usuario.value, senha.value, { nome: nome.value.trim(), setor: setor.value, admin: false });
+      await criarConta(usuario.value, senha.value, { nome: nome.value.trim(), setor: setor.value, admin: false, recebe: recebe.ler() });
       avisar('Acesso criado.');
     });
   }
   function trocar(p) {
     const senha = campoSenha();
     formulario(`Nova senha de ${p.nome}`, [campo('Nova senha (mínimo 8 caracteres)', senha), h('small', null, 'A senha antiga para de funcionar na hora. O usuário continua o mesmo.')], 'Trocar senha', async () => {
-      await criarConta(p.usuario, senha.value, { nome: p.nome, setor: p.setor, admin: p.admin }, p.uid);
+      await criarConta(p.usuario, senha.value, { nome: p.nome, setor: p.setor, admin: p.admin, recebe: p.recebe || [] }, p.uid);
       avisar('Senha trocada.');
     });
   }
   function editar(p) {
-    const nome = h('input', { maxlength: 60, required: true, value: p.nome }), setor = opcoes(p.setor);
-    formulario('Editar acesso', [campo('Nome', nome), campo('Setor', setor)], 'Salvar', async () => {
-      await setDoc(doc(db, 'perfis', p.uid), { nome: nome.value.trim(), setor: setor.value }, { merge: true });
+    const nome = h('input', { maxlength: 60, required: true, value: p.nome }), setor = opcoes(p.setor), recebe = campoRecebe(setor, p.recebe);
+    formulario('Editar acesso', [campo('Nome', nome), campo('Setor', setor), recebe.el], 'Salvar', async () => {
+      await setDoc(doc(db, 'perfis', p.uid), { nome: nome.value.trim(), setor: setor.value, recebe: recebe.ler() }, { merge: true });
       avisar('Acesso atualizado.');
     });
   }
@@ -974,7 +984,7 @@ function telaEquipe(main) {
   pararTela = onSnapshot(collection(db, 'perfis'), s => {
     const pessoas = s.docs.map(d => ({ uid: d.id, ...d.data() })).filter(p => !p.substituido).sort((a, b) => b.ativo - a.ativo || a.nome.localeCompare(b.nome));
     lista.replaceChildren(...pessoas.map(p => h('div', { class: 'pessoa' + (p.ativo ? '' : ' inativa') },
-      h('div', null, h('strong', null, p.nome), h('br'), h('small', null, [p.usuario, p.admin ? 'Administração' : SETORES[p.setor], !p.ativo && 'desativado'].filter(Boolean).join(' · '))),
+      h('div', null, h('strong', null, p.nome), h('br'), h('small', null, [p.usuario, p.admin ? 'Administração' : SETORES[p.setor], p.recebe?.length > 0 && `informa a chegada de ${p.recebe.map(s => SETORES[s]).join(', ')}`, !p.ativo && 'desativado'].filter(Boolean).join(' · '))),
       p.uid === E.perfil.uid ? h('small', null, 'Você') : h('div', { class: 'linha' },
         p.ativo && h('button', { onclick: () => editar(p) }, 'Editar'), p.ativo && p.usuario && h('button', { onclick: () => trocar(p) }, 'Trocar senha'),
         h('button', { class: p.ativo ? 'perigo' : '', onclick: ev => executar(ev.target, () => setDoc(doc(db, 'perfis', p.uid), { ativo: !p.ativo }, { merge: true })) }, p.ativo ? 'Desativar' : 'Reativar')))));

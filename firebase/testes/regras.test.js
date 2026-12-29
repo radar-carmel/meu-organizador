@@ -9,6 +9,7 @@ const PERFIS = {
   ses: { nome: 'Ses', setor: 'separacao_es', admin: false, ativo: true },
   ssc: { nome: 'Ssc', setor: 'separacao_sc', admin: false, ativo: true },
   com: { nome: 'Com', setor: 'compras', admin: false, ativo: true },
+  rec: { nome: 'Rec', setor: 'compras', admin: false, ativo: true, recebe: ['separacao_es'] },
   ate: { nome: 'Ate', setor: 'atendimento', admin: false, ativo: true },
   epi: { nome: 'Epi', setor: 'compras_epi', admin: false, ativo: true },
   log: { nome: 'Log', setor: 'logistica', admin: false, ativo: true },
@@ -197,6 +198,20 @@ test('estoques: cada separação só registra e age no que é seu', async () => 
   await assertFails(mandar('ses', 'envio', 'cliente', { estoque: 'separacao_sc' })); await assertFails(mandar('ses', 'envio', 'previsao', { estoque: 'separacao_sc' }));
   // Administração cria os acessos dos estoques novos; setor inventado, não. Marcas: só quem recebe ou compra.
   for (const [s, f] of [['separacao_es', assertSucceeds], ['separacao_sc', assertSucceeds], ['separacao_rj', assertFails]]) await f(setDoc(doc(como('adm'), 'perfis/novo'), { nome: 'N', setor: s, admin: false, ativo: true }));
+});
+test('compras marcada para receber por um estoque: só informa a chegada, de qualquer marca', async () => {
+  const x = { estoque: 'separacao_es', epi: true }, chegada = { chegouEm: agora };
+  for (const [acao, de, para] of [['chegou', 'chegada', 'envio'], ['chegou_antes', 'cliente', 'cliente'], ['chegou_antes', 'previsao', 'cliente']]) {
+    await semear(de, x); await assertFails(passo('com', acao, de, para, chegada)); await assertFails(passo('rec', acao, de, para, { ...chegada, quantidade: 9 })); await assertSucceeds(passo('rec', acao, de, para, chegada));
+    for (const estoque of ['separacao', 'separacao_sc']) { await semear(de, { epi: true, estoque }); await assertFails(passo('rec', acao, de, para, chegada)); }
+  }
+  // O resto continua com o dono: previsão da outra compras, envio da separação.
+  await semear('previsao', x); await assertFails(passo('rec', 'previsao_informada', 'previsao', 'cliente', { ...prev, respondidaEm: agora }));
+  await semear('chegada', x); await assertFails(passo('rec', 'previsao_alterada', 'chegada', 'cliente', prev)); await assertFails(passo('rec', 'chegou_enviado', 'chegada', 'avisar', chegada)); await assertSucceeds(passo('ses', 'chegou_enviado', 'chegada', 'avisar', chegada));
+  await semear('envio', x); await assertFails(passo('rec', 'enviado', 'envio', 'avisar')); await assertFails(criar('rec', { estoque: 'separacao_es' }));
+  const perfil = r => setDoc(doc(como('adm'), 'perfis/novo'), { nome: 'N', setor: 'compras', admin: false, ativo: true, recebe: r });
+  for (const r of [[], ['separacao_es'], ['separacao', 'separacao_sc']]) await assertSucceeds(perfil(r)); for (const r of [['compras'], ['separacao_es', 'x'], 'separacao_es', null, 7]) await assertFails(perfil(r));
+  await assertFails(updateDoc(doc(como('com'), 'perfis/com'), { recebe: ['separacao_es'] }));
 });
 test('enviar para outro setor: todos podem, em falta aberta e com o motivo', async () => {
   const mandar = (u, de, para, d = {}, hd = {}) => passo(u, 'encaminhada', de, para, { comentario: { nome: PERFIS[u]?.nome || 'X', texto: 'motivo', em: agora }, ...d }, hd && { detalhe: 'motivo', ...hd });
