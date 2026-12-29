@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=d9a69941c5';
-import * as L from './logica.js?v=d9a69941c5';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=f2bfa4af49';
+import * as L from './logica.js?v=f2bfa4af49';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -167,7 +167,14 @@ function lerFalta(s) {
 
 function assinar() {
   E.carregou = false; E.produtosProntos = false;
-  if (soConsulta()) return; // a logística busca uma nota por vez
+  if (!ehLogistica()) assinarFaltas(); // a logística busca uma nota por vez
+  paradas.push(onSnapshot(doc(db, 'config', 'catalogo'), async s => {
+    if (s.exists()) await carregarCatalogo(s.data());
+    else if (s.metadata.fromCache) return; // ainda não perguntou ao servidor
+    produtosProntos();
+  }, () => produtosProntos()));
+}
+function assinarFaltas() {
   let espera;
   paradas.push(() => clearTimeout(espera));
   paradas.push(onSnapshot(query(collection(db, 'faltas'), where('aberta', '==', true)), { includeMetadataChanges: true }, s => {
@@ -179,14 +186,9 @@ function assinar() {
     E.carregou = true;
     contar(); desenhar();
   }, e => { E.semServidor = true; rede(); avisar(traduzir(e), true); }));
-  paradas.push(onSnapshot(doc(db, 'config', 'catalogo'), async s => {
-    if (s.exists()) await carregarCatalogo(s.data());
-    else if (s.metadata.fromCache) return; // ainda não perguntou ao servidor
-    produtosProntos();
-  }, () => produtosProntos()));
 }
 
-const soConsulta = () => E.perfil.setor === 'logistica' && !E.perfil.admin;
+const ehLogistica = () => E.perfil.setor === 'logistica' && !E.perfil.admin;
 const ehCompras = () => !E.perfil.admin && ['compras', 'compras_epi'].includes(E.perfil.setor);
 const ehSeparacao = () => !E.perfil.admin && L.ESTOQUES.includes(E.perfil.setor);
 // Cada compras e cada separação só vê o que é seu.
@@ -322,10 +324,10 @@ const TELAS = { consulta: ['Consultar nota', telaConsulta], fila: ['Minha fila',
 
 function montar() {
   const p = E.perfil;
-  const telas = soConsulta() ? ['consulta'] : ['fila', 'painel', ...(L.registraEm(p).length ? ['nova'] : []), ...(p.admin || p.setor !== 'atendimento' ? ['chegadas'] : ['consulta']), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
+  const telas = ehLogistica() ? ['consulta', 'nova'] : ['fila', 'painel', ...(L.registraEm(p).length ? ['nova'] : []), ...(p.admin || p.setor !== 'atendimento' ? ['chegadas'] : ['consulta']), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
   $app.replaceChildren(
     h('header', null, h('span', { class: 'logo' }, h('img', { src: 'logo.png', alt: 'Carmel' }), 'Radar de Estoque'),
-      h('nav', { 'aria-label': 'Telas' }, telas.map(t => h('button', { 'data-tela': t, onclick: () => ir(t) }, t === 'consulta' && telas.length > 1 ? ['Consultar', h('span', { class: 'largo' }, '\u00a0nota')] : TELAS[t][0],
+      h('nav', { 'aria-label': 'Telas' }, telas.map(t => h('button', { 'data-tela': t, onclick: () => ir(t) }, t === 'consulta' && telas.length > 3 ? ['Consultar', h('span', { class: 'largo' }, '\u00a0nota')] : TELAS[t][0],
         t === 'fila' && h('span', { id: 'contador', class: 'num', hidden: true })))),
       h('div', { class: 'quem' }, h('span', null, p.nome), h('button', { class: 'link', onclick: sair }, 'Sair'))),
     h('div', { id: 'semrede', hidden: true }, 'Sem conexão. Você vê os últimos dados, mas não pode registrar nada agora.'),
@@ -383,7 +385,7 @@ function cartaoFixo(f, titulo, etiqueta, texto) {
   const el = h('article', { class: 'cartao' },
     h('div', { class: 'cab' }, h('span', { class: 'nota' }, titulo), h('span', { class: 'tempo' }, etiqueta)),
     h('div', { class: 'meio' }, descricao(f), h('div', null, texto)),
-    h('div', { class: 'fim' }, botaoEnviar(f), h('button', { onclick: () => dialogoDetalhe(f, aoComentar) }, soConsulta() ? 'Detalhes e comentário' : 'Detalhes')));
+    h('div', { class: 'fim' }, botaoEnviar(f), h('button', { onclick: () => dialogoDetalhe(f, aoComentar) }, ehLogistica() ? 'Detalhes e comentário' : 'Detalhes')));
   return el;
 }
 
@@ -557,6 +559,17 @@ function telaNova(main) {
   // A falta é do estoque de quem registra; quem atende mais de um escolhe.
   const estoques = L.registraEm(E.perfil), estoque = estoques.length > 1 && h('select', { id: 'estoque', required: true }, h('option', { value: '' }, 'Escolha o estoque'), estoques.map(s => h('option', { value: s }, SETORES[s])));
   const itens = h('div', { class: 'corpo' }), lista = [];
+  // Para avisar de repetida: a logística não acompanha a lista, então busca as abertas da nota digitada.
+  let abertas = () => E.faltas;
+  if (ehLogistica()) {
+    let daNota = []; abertas = () => daNota;
+    nota.addEventListener('change', async () => {
+      const n = L.limparNota(nota.value); daNota = [];
+      if (!n) return;
+      const s = await getDocs(query(collection(db, 'faltas'), where('nota', '==', n), where('aberta', '==', true))).catch(() => null);
+      if (s && n === L.limparNota(nota.value)) { daNota = s.docs.map(lerFalta); lista.forEach(it => it.conferir()); }
+    });
+  }
   itens.style.display = 'grid'; itens.style.gap = '12px';
 
   function novoItem() {
@@ -568,7 +581,7 @@ function telaNova(main) {
     const manual = h('div', { class: 'manual', hidden: true }, campo('SKU, se souber', sku), campo('Produto', nome), campo('Marca', marca), opcoes);
     const repetida = h('p', { class: 'atencao', hidden: true });
     const conferir = () => {
-      const s = it.produto?.sku, igual = s && L.limparNota(nota.value) && E.faltas.some(f => f.sku === s && L.limparNota(f.nota) === L.limparNota(nota.value));
+      const s = it.produto?.sku, igual = s && L.limparNota(nota.value) && abertas().some(f => f.sku === s && L.limparNota(f.nota) === L.limparNota(nota.value));
       repetida.hidden = !igual; repetida.textContent = igual ? 'Já existe uma falta aberta deste produto nesta nota.' : '';
     };
     const escolher = p => {
@@ -585,6 +598,7 @@ function telaNova(main) {
       sug.replaceChildren(...r.map(p => h('button', { type: 'button', onclick: () => escolher(p) }, p.nome, h('br'), h('small', null, [p.sku, p.marca].filter(Boolean).join(' · ')))),
         h('button', { type: 'button', onclick: naoAchei }, 'Não encontrei: digitar manualmente'));
     };
+    it.conferir = conferir;
     it.procurar = () => { if (!it.produto && !it.manual && busca.value) procurar(); };
     busca.addEventListener('input', () => { it.produto = null; escolhido.hidden = true; conferir(); procurar(); });
     // Leitor de código de barras ou digitação completa: Enter escolhe o SKU exato.

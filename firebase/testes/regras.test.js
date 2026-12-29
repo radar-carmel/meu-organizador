@@ -60,12 +60,12 @@ test('leitura: só perfil ativo', async () => {
     for (const c of ['faltas', 'catalogo', 'marcas', 'config', 'faltas/f/historico']) await assertFails(getDocs(collection(como(u), c)));
   }
 });
-test('logística: consulta tudo e só grava comentário', async () => {
+test('logística: consulta tudo, comenta e registra falta', async () => {
   await semear('previsao');
   const db = como('log');
-  await assertSucceeds(getDocs(query(collection(db, 'faltas'), where('nota', '==', '1'))));
+  await assertSucceeds(getDocs(query(collection(db, 'faltas'), where('nota', '==', '1')))); await assertSucceeds(getDocs(query(collection(db, 'faltas'), where('nota', '==', '1'), where('aberta', '==', true))));
   await assertSucceeds(getDocs(collection(db, 'faltas/f/historico')));
-  await assertFails(criar('log'));
+  await assertSucceeds(criar('log')); await assertFails(criar('log', { criadoPor: 'sep' })); // no nome de outra pessoa, não
   const comentar = (u, etapa = 'previsao', junto = {}, h = {}) => { const d = como(u), b = writeBatch(d); b.update(doc(d, 'faltas/f'), { versao: 2, ...junto }); b.set(doc(d, 'faltas/f/historico/2'), hist(u, 2, 'comentario', etapa, etapa, { detalhe: 'x', ...h })); return b.commit(); };
   for (const junto of [{ epi: true }, { previsao: '2026-12-01' }, { observacao: 'x' }, { quantidade: 9 }, { aberta: false }, { etapa: 'envio' }]) await assertFails(comentar('log', 'previsao', junto));
   await assertFails(comentar('log', 'previsao', {}, { nome: 'Outra pessoa' })); await assertFails(comentar('log', 'previsao', {}, { detalhe: 'x'.repeat(501) }));
@@ -175,8 +175,8 @@ test('atendimento finaliza direto só quando o produto já chegou', async () => 
 test('estoques: cada separação só registra e age no que é seu', async () => {
   const chegada = { chegouEm: agora };
   // Registro: a nota é do estoque de quem registra. Sem a marcação, é do primeiro.
-  for (const [u, e] of [['ses', 'separacao_es'], ['ssc', 'separacao_sc'], ['sep', 'separacao'], ['adm', 'separacao_es'], ['adm', 'separacao'], ['ate', 'separacao_es'], ['ate', 'separacao_sc']]) { await assertSucceeds(criar(u, { estoque: e })); await env.clearFirestore(); await env.withSecurityRulesDisabled(async c => { for (const [k, v] of Object.entries(PERFIS)) await setDoc(doc(c.firestore(), 'perfis', k), v); }); }
-  await assertFails(criar('ate')); for (const [u, e] of [['ate', 'separacao'], ['ate', 'atendimento'], ['log', 'separacao_es'], ['epi', 'separacao_sc'], ['ina', 'separacao_es']]) await assertFails(criar(u, { estoque: e }));
+  for (const [u, e] of [['ses', 'separacao_es'], ['ssc', 'separacao_sc'], ['sep', 'separacao'], ['adm', 'separacao_es'], ['adm', 'separacao'], ['ate', 'separacao_es'], ['ate', 'separacao_sc'], ['log', 'separacao'], ['log', 'separacao_es'], ['log', 'separacao_sc']]) { await assertSucceeds(criar(u, { estoque: e })); await env.clearFirestore(); await env.withSecurityRulesDisabled(async c => { for (const [k, v] of Object.entries(PERFIS)) await setDoc(doc(c.firestore(), 'perfis', k), v); }); }
+  await assertFails(criar('ate')); for (const [u, e] of [['ate', 'separacao'], ['ate', 'atendimento'], ['log', 'logistica'], ['log', 'x'], ['epi', 'separacao_sc'], ['ina', 'separacao_es']]) await assertFails(criar(u, { estoque: e }));
   await assertFails(criar('ate', { estoque: 'separacao_es', criadoPor: 'ses' })); await assertFails(criar('ate', { estoque: 'separacao_es', etapa: 'envio' }));
   await assertFails(criar('ses')); for (const [u, e] of [['ses', 'separacao_sc'], ['ses', 'separacao'], ['sep', 'separacao_es'], ['com', 'separacao_es'], ['com', 'compras'], ['adm', 'compras'], ['adm', 7]]) await assertFails(criar(u, { estoque: e }));
   await assertSucceeds(criar('sep'));

@@ -194,7 +194,7 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await ir(adm, 'Minha fila'); await adm.getByLabel('Setor').selectOption('separacao'); await adm.locator('#chegando article').first().waitFor(); await adm.getByLabel('Setor').selectOption(''); assert.equal(await adm.locator('#chegando').count(), 0);
   // Logística: consulta e comenta, pelo número da nota, inclusive as encerradas.
   const log = await pessoa(); await entrar(log, 'lia', 'senha-lia'); await log.getByLabel('Número da nota').waitFor();
-  assert.deepEqual(await log.locator('nav button').allTextContents(), ['Consultar nota']);
+  assert.deepEqual(await log.locator('nav button').allTextContents(), ['Consultar nota', 'Nova falta']);
   const buscar = async n => { await log.getByLabel('Número da nota').fill(n); await log.getByRole('button', { name: 'Buscar' }).click(); };
   await buscar('99999'); await visivel(log, 'Nenhuma falta registrada para a nota 99999');
   await buscar(' 48210 '); await visivel(log, '2 produtos registrados'); assert.equal(await log.getByText('Pedido enviado e cliente informado.').count(), 2);
@@ -295,6 +295,14 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await cartao(es, '48285').waitFor(); for (const p of [sc, sep]) assert.equal(await cartao(p, '48285').count(), 0); await cartao(es, '48285').getByRole('button', { name: 'Detalhes' }).click(); await visivel(es, 'Marcos registrou a falta'); await es.locator('dialog').getByRole('button', { name: 'Fechar' }).click();
   await ate.setViewportSize({ width: 1280, height: 860 }); await ir(ate, 'Minha fila'); await foto(ate, '47-atendimento-computador'); await ate.setViewportSize({ width: 390, height: 844 });
   await agir(es, '48285', 'Produto chegou'); await agir(ate, '48285', 'Já foi enviado, finalizar'); ok('atendimento registra falta pelos estoques ES e SC');
+  // Logística registra em qualquer estoque e é avisada se a falta já existe.
+  const log4 = await pessoa(390, 844); await entrar(log4, 'lia', 'senha-lia'); await log4.getByLabel('Número da nota').waitFor(); await falta(log4, '48283', 3); assert.equal(await log4.getByText('Falta enviada para compras.').count(), 0);
+  assert.deepEqual(await log4.getByLabel('Estoque').locator('option').allTextContents(), ['Escolha o estoque', 'Separação', 'Separação ES', 'Separação SC']); await log4.getByLabel('Estoque').selectOption({ label: 'Separação SC' }); await foto(log4, '52-logistica-nova-falta'); await largura(log4, 'nova falta da logística');
+  await log4.getByRole('button', { name: 'Registrar falta' }).dblclick(); await visivel(log4, 'Falta enviada para compras.'); await cartao(sc, '48283').waitFor(); await cartao(com, '48283').getByText('3 un. · Separação SC').waitFor(); assert.equal(await cartao(com, '48283').count(), 1); assert.equal(await cartao(es, '48283').count(), 0);
+  await log4.waitForFunction(() => document.getElementById('nota').value === ''); await log4.getByLabel('Número da nota').fill('48283'); await log4.getByLabel('Produto', { exact: true }).first().fill('00101'); await log4.locator('.sugestoes button').first().click(); await visivel(log4, 'Já existe uma falta aberta deste produto nesta nota.');
+  await log4.getByLabel('Número da nota').fill('48299'); await log4.getByLabel('Quantidade').click(); await log4.getByText('Já existe uma falta aberta').waitFor({ state: 'hidden' }); assert.equal(await log4.locator('nav').getByText('Consultar nota').isVisible(), true);
+  await ir(log4, 'Consultar nota'); await log4.getByLabel('Número da nota').fill('48283'); await log4.getByRole('button', { name: 'Buscar' }).click(); await visivel(log4, 'Compras está verificando'); await foto(log4, '53-logistica-consulta'); await log4.context().close();
+  await agir(sc, '48283', 'Produto chegou'); await agir(ate, '48283', 'Já foi enviado, finalizar'); ok('logística registra falta em qualquer estoque');
   // Uma pessoa de compras geral informa a chegada pelo estoque ES, com qualquer marca. A separação ES continua podendo.
   await ir(adm, 'Equipe'); await adm.getByRole('button', { name: 'Novo acesso' }).click(); const dP = adm.locator('dialog'); assert.equal(await dP.getByText('Informa a chegada').isVisible(), false);
   await dP.getByLabel('Nome').fill('Paula'); await dP.getByLabel('Usuário').fill('paula'); await dP.getByLabel('Senha').fill('senha-paula'); await dP.getByLabel('Setor').selectOption('compras'); await dP.getByText('Informa a chegada').waitFor(); await dP.getByRole('button', { name: 'Criar acesso' }).click(); await dP.waitFor({ state: 'detached' });

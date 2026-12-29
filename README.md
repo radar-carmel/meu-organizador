@@ -1,7 +1,7 @@
 # meu-organizador
 
 - `organizador.html`: organizador pessoal.
-- `faltas/`: painel de faltas de estoque (separação, com um setor por estoque, compras geral, compras EPI, atendimento, que também consulta notas pelo número, e logística, que consulta notas).
+- `faltas/`: painel de faltas de estoque (separação, com um setor por estoque, compras geral, compras EPI, atendimento, que também consulta notas pelo número, e logística, que consulta notas e registra faltas).
 
 ## Painel de faltas: como colocar no ar
 
@@ -38,7 +38,7 @@ A cada mudança em `faltas/`, rode `npm run versao` em `firebase/testes` antes d
 1. Entre com o e-mail de administração.
 2. **Produtos**: cadastre um a um em "Novo produto" ou importe um CSV com SKU, Nome e Marca (sem custo nem preço). Cada importação soma à lista; nada é apagado. O que a separação digitar à mão aparece ali para você cadastrar com um toque.
    Ainda em **Produtos**, assinale as **Marcas de EPI**: as faltas delas vão para Compras EPI, e as outras para Compras geral.
-3. **Equipe**: crie os acessos. Um por pessoa é melhor, porque o histórico mostra quem fez. Cada estoque tem o seu setor (Separação, Separação ES e Separação SC) e só vê as próprias notas; compras e atendimento veem todas. O atendimento também registra faltas dos estoques ES e SC. Em **Editar**, alguém de compras pode ser marcado para informar a chegada dos produtos de um estoque, com qualquer marca.
+3. **Equipe**: crie os acessos. Um por pessoa é melhor, porque o histórico mostra quem fez. Cada estoque tem o seu setor (Separação, Separação ES e Separação SC) e só vê as próprias notas; compras e atendimento veem todas. O atendimento também registra faltas dos estoques ES e SC, e a logística, de todos. Em **Editar**, alguém de compras pode ser marcado para informar a chegada dos produtos de um estoque, com qualquer marca.
 4. Teste com uma falta de cada tipo, usando dois aparelhos, antes de deixar o grupo.
 
 ## Ajustes

@@ -20,8 +20,8 @@ export const setorCompras = f => f.epi ? 'compras_epi' : 'compras';
 // Cada estoque tem a sua separação; a falta sem essa marcação é do primeiro.
 export const ESTOQUES = ['separacao', 'separacao_es', 'separacao_sc'];
 export const estoqueDe = f => f.estoque || ESTOQUES[0];
-// Onde cada pessoa registra falta: a separação, no próprio estoque; o atendimento, pelos estoques ES e SC.
-export const registraEm = p => p.admin ? ESTOQUES : p.setor === 'atendimento' ? ['separacao_es', 'separacao_sc'] : ESTOQUES.filter(e => e === p.setor);
+// Onde cada pessoa registra falta: a separação, no próprio estoque; o atendimento, pelos estoques ES e SC; a logística, por todos.
+export const registraEm = p => p.admin || p.setor === 'logistica' ? ESTOQUES : p.setor === 'atendimento' ? ['separacao_es', 'separacao_sc'] : ESTOQUES.filter(e => e === p.setor);
 // Setores que têm fila, na ordem das listas.
 export const COM_FILA = [...ESTOQUES, 'compras', 'compras_epi', 'atendimento'];
 export const donoDe = (f, setor) => setor === 'compras' ? setorCompras(f) : setor === 'separacao' ? estoqueDe(f) : setor;
