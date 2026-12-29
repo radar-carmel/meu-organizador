@@ -174,7 +174,9 @@ test('atendimento finaliza direto só quando o produto já chegou', async () => 
 test('estoques: cada separação só registra e age no que é seu', async () => {
   const chegada = { chegouEm: agora };
   // Registro: a nota é do estoque de quem registra. Sem a marcação, é do primeiro.
-  for (const [u, e] of [['ses', 'separacao_es'], ['ssc', 'separacao_sc'], ['sep', 'separacao'], ['adm', 'separacao_es'], ['adm', 'separacao']]) { await assertSucceeds(criar(u, { estoque: e })); await env.clearFirestore(); await env.withSecurityRulesDisabled(async c => { for (const [k, v] of Object.entries(PERFIS)) await setDoc(doc(c.firestore(), 'perfis', k), v); }); }
+  for (const [u, e] of [['ses', 'separacao_es'], ['ssc', 'separacao_sc'], ['sep', 'separacao'], ['adm', 'separacao_es'], ['adm', 'separacao'], ['ate', 'separacao_es'], ['ate', 'separacao_sc']]) { await assertSucceeds(criar(u, { estoque: e })); await env.clearFirestore(); await env.withSecurityRulesDisabled(async c => { for (const [k, v] of Object.entries(PERFIS)) await setDoc(doc(c.firestore(), 'perfis', k), v); }); }
+  await assertFails(criar('ate')); for (const [u, e] of [['ate', 'separacao'], ['ate', 'atendimento'], ['log', 'separacao_es'], ['epi', 'separacao_sc'], ['ina', 'separacao_es']]) await assertFails(criar(u, { estoque: e }));
+  await assertFails(criar('ate', { estoque: 'separacao_es', criadoPor: 'ses' })); await assertFails(criar('ate', { estoque: 'separacao_es', etapa: 'envio' }));
   await assertFails(criar('ses')); for (const [u, e] of [['ses', 'separacao_sc'], ['ses', 'separacao'], ['sep', 'separacao_es'], ['com', 'separacao_es'], ['com', 'compras'], ['adm', 'compras'], ['adm', 7]]) await assertFails(criar(u, { estoque: e }));
   await assertSucceeds(criar('sep'));
   for (const [dono, estoque] of [['sep', undefined], ['ses', 'separacao_es'], ['ssc', 'separacao_sc']]) {

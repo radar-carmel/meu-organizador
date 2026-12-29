@@ -84,6 +84,8 @@ test('estoques: dono da nota, situação e lista por estoque', () => {
   assert.equal(L.listaDaMarca('X', [a, b, b]), 'X: previsão de chegada\n\nSeparação:\n• 1 - A: 2 un.\n\nSeparação ES:\n• 1 - A: 6 un.');
   assert.equal(L.listaDaMarca('X', [b, b]), 'X: previsão de chegada\n\n• 1 - A: 6 un.');
   for (const s of L.COM_FILA) assert.ok(L.SETORES[s]);
+  assert.deepEqual(L.registraEm({ setor: 'atendimento' }), ['separacao_es', 'separacao_sc']); assert.deepEqual(L.registraEm({ setor: 'separacao_es' }), ['separacao_es']); assert.deepEqual(L.registraEm({ setor: 'geral', admin: true }), L.ESTOQUES);
+  for (const setor of ['compras', 'compras_epi', 'logistica']) assert.deepEqual(L.registraEm({ setor }), []);
 });
 test('envio para outro setor: destinos e etapa de entrada', () => {
   assert.deepEqual(L.destinos({ etapa: 'devolucao', aberta: true }), ['separacao', 'separacao_es', 'separacao_sc', 'compras', 'compras_epi', 'atendimento']);

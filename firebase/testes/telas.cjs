@@ -26,7 +26,7 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
     await p.goto('http://127.0.0.1:5055/index.html?emulador'); return p;
   }
   const entrar = async (p, a, b) => { await p.getByLabel('Usuário').fill(a); await p.getByLabel('Senha').fill(b); await p.getByRole('button', { name: 'Entrar' }).click(); };
-  const ir = (p, t) => p.locator('nav').getByRole('button', { name: t }).click();
+  const ir = (p, t) => p.locator('nav').getByRole('button', { name: t === 'Consultar nota' ? /^Consultar/ : t }).click(); // no celular a aba encolhe
   const foto = async (p, n) => { if (FOTOS) { await p.waitForTimeout(250); await p.screenshot({ path: `${FOTOS}/${n}.png` }); } };
   const visivel = (p, t) => p.getByText(t).first().waitFor();
   const largura = async (p, n) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'rolagem lateral em ' + n);
@@ -238,7 +238,7 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await adm2.context().close(); ok('marcas de EPI: iguais em todos os aparelhos, avisa o que falta salvar');
   await ir(adm, 'Equipe'); await adm.locator('.pessoa', { hasText: 'Eva' }).getByRole('button', { name: 'Editar' }).click();
   await adm.locator('dialog').getByLabel('Setor').selectOption('atendimento'); await adm.locator('dialog').getByRole('button', { name: 'Salvar' }).click();
-  await cartao(eva, '48260').waitFor(); assert.deepEqual(await eva.locator('nav [data-tela]').evaluateAll(b => b.map(x => x.dataset.tela)), ['fila', 'painel', 'consulta']); await eva.context().close(); ok('troca de setor vale na hora');
+  await cartao(eva, '48260').waitFor(); assert.deepEqual(await eva.locator('nav [data-tela]').evaluateAll(b => b.map(x => x.dataset.tela)), ['fila', 'painel', 'nova', 'consulta']); await eva.context().close(); ok('troca de setor vale na hora');
 
   // Nota só aceita números, digitando, colando ou corrigindo no meio.
   const campoNota = sep.getByLabel('Número da nota'); await ir(sep, 'Nova falta'); await campoNota.fill('');
@@ -287,6 +287,14 @@ const produtoX = FOTOS ? 'Serra circular 1400W' : xss;
   await com.getByRole('button', { name: 'Mesma previsão para vários' }).click(); await com.locator('dialog').getByText('4 un. · Separação ES').waitFor(); await com.locator('dialog').getByLabel('Data prevista').fill(dia(4)); await com.locator('dialog').getByRole('button', { name: 'Aplicar' }).click(); await visivel(com, '3 itens atualizados'); await com.waitForFunction(() => !document.querySelector('#avisos').textContent.includes('3 itens'));
   for (const n of ['48280', '48281', '48282']) await agir(ate, n, 'Cliente aguarda'); await foto(ate, '44-atendimento-estoques'); await ir(com, 'Chegadas'); await agir(com, '48280', 'Produto chegou'); await cartao(es, '48280').getByRole('button', { name: 'Pedido enviado' }).waitFor(); assert.equal(await es.locator('#contador').textContent(), '1');
   assert.equal(await sep.locator('#contador').isVisible(), false); await agir(es, '48280', 'Pedido enviado'); await agir(ate, '48280', 'Cliente informado'); await agir(sc, '48281', 'Chegou e foi enviado'); await agir(ate, '48281', 'Cliente informado'); ok('três estoques: cada um só vê e envia o que é seu');
+  // Atendimento registra pelos estoques ES e SC.
+  await ir(ate, 'Nova falta'); assert.deepEqual(await ate.getByLabel('Estoque').locator('option').allTextContents(), ['Escolha o estoque', 'Separação ES', 'Separação SC']);
+  const sobraAte = await ate.evaluate(() => { const n = document.querySelector('nav'), c = document.getElementById('contador'), t = c.textContent, o = c.hidden; c.hidden = false; c.textContent = '28'; const s = n.scrollWidth - n.clientWidth; c.textContent = t; c.hidden = o; return s; }); assert.ok(sobraAte <= 0, 'abas do atendimento cortadas no celular: ' + sobraAte);
+  await falta(ate, '48285', 7); assert.equal(await ate.getByText('Falta enviada para compras.').count(), 0); assert.equal(await ate.getByLabel('Número da nota').inputValue(), '48285'); await ate.getByLabel('Estoque').selectOption({ label: 'Separação ES' }); await foto(ate, '46-atendimento-nova-falta'); await largura(ate, 'nova falta do atendimento');
+  await ate.getByRole('button', { name: 'Registrar falta' }).dblclick(); await visivel(ate, 'Falta enviada para compras.'); await ir(com, 'Minha fila'); await cartao(com, '48285').getByText('7 un. · Separação ES').waitFor(); assert.equal(await cartao(com, '48285').count(), 1);
+  await cartao(es, '48285').waitFor(); for (const p of [sc, sep]) assert.equal(await cartao(p, '48285').count(), 0); await cartao(es, '48285').getByRole('button', { name: 'Detalhes' }).click(); await visivel(es, 'Marcos registrou a falta'); await es.locator('dialog').getByRole('button', { name: 'Fechar' }).click();
+  await ate.setViewportSize({ width: 1280, height: 860 }); await ir(ate, 'Minha fila'); await foto(ate, '47-atendimento-computador'); await ate.setViewportSize({ width: 390, height: 844 });
+  await agir(es, '48285', 'Produto chegou'); await agir(ate, '48285', 'Já foi enviado, finalizar'); ok('atendimento registra falta pelos estoques ES e SC');
   // Um estoque passa para o outro.
   await enviar(sep, '48282', 'Separação ES', 'Aqui não tem, sai do ES'); await cartao(sep, '48282').waitFor({ state: 'detached' }); await cartao(es, '48282').locator('.comentario', { hasText: 'Aqui não tem, sai do ES' }).waitFor(); await cartao(com, '48282').waitFor({ state: 'detached' }); await foto(es, '45-es-recebeu');
   await cartao(es, '48282').getByRole('button', { name: 'Detalhes' }).click(); await visivel(es, 'Para Separação ES. Motivo'); await es.locator('dialog dd', { hasText: 'Separação ES' }).waitFor(); await es.locator('dialog').getByRole('button', { name: 'Fechar' }).click();

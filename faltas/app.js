@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=58aac0f49e';
-import * as L from './logica.js?v=58aac0f49e';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=4f71666f21';
+import * as L from './logica.js?v=4f71666f21';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -321,10 +321,10 @@ const TELAS = { consulta: ['Consultar nota', telaConsulta], fila: ['Minha fila',
 
 function montar() {
   const p = E.perfil;
-  const telas = soConsulta() ? ['consulta'] : ['fila', 'painel', ...(p.admin || ehSeparacao() ? ['nova'] : []), ...(p.admin || p.setor !== 'atendimento' ? ['chegadas'] : ['consulta']), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
+  const telas = soConsulta() ? ['consulta'] : ['fila', 'painel', ...(L.registraEm(p).length ? ['nova'] : []), ...(p.admin || p.setor !== 'atendimento' ? ['chegadas'] : ['consulta']), ...(p.admin ? ['resumo', 'produtos', 'equipe'] : [])];
   $app.replaceChildren(
     h('header', null, h('span', { class: 'logo' }, h('img', { src: 'logo.png', alt: 'Carmel' }), 'Radar de Estoque'),
-      h('nav', { 'aria-label': 'Telas' }, telas.map(t => h('button', { 'data-tela': t, onclick: () => ir(t) }, TELAS[t][0],
+      h('nav', { 'aria-label': 'Telas' }, telas.map(t => h('button', { 'data-tela': t, onclick: () => ir(t) }, t === 'consulta' && telas.length > 1 ? ['Consultar', h('span', { class: 'largo' }, '\u00a0nota')] : TELAS[t][0],
         t === 'fila' && h('span', { id: 'contador', class: 'num', hidden: true })))),
       h('div', { class: 'quem' }, h('span', null, p.nome), h('button', { class: 'link', onclick: sair }, 'Sair'))),
     h('div', { id: 'semrede', hidden: true }, 'Sem conexão. Você vê os últimos dados, mas não pode registrar nada agora.'),
@@ -552,8 +552,8 @@ function telaPainel(main) {
 let seq = 0;
 function telaNova(main) {
   const nota = numeroNota('nota');
-  // A falta é do estoque de quem registra; a administração escolhe.
-  const estoque = E.perfil.admin && h('select', { id: 'estoque', required: true }, h('option', { value: '' }, 'Escolha o estoque'), L.ESTOQUES.map(s => h('option', { value: s }, SETORES[s])));
+  // A falta é do estoque de quem registra; quem atende mais de um escolhe.
+  const estoques = L.registraEm(E.perfil), estoque = estoques.length > 1 && h('select', { id: 'estoque', required: true }, h('option', { value: '' }, 'Escolha o estoque'), estoques.map(s => h('option', { value: s }, SETORES[s])));
   const itens = h('div', { class: 'corpo' }), lista = [];
   itens.style.display = 'grid'; itens.style.gap = '12px';
 
@@ -622,7 +622,7 @@ function telaNova(main) {
       const n = L.limparNota(nota.value);
       if (!n) throw new Aviso('Digite o número da nota.');
       const prontos = lista.map(it => [it, { ...it.ler(), observacao: obs.value.trim() }]);
-      const r = await Promise.allSettled(prontos.map(([, d]) => criarFalta(n, d, estoque ? estoque.value : E.perfil.setor)));
+      const r = await Promise.allSettled(prontos.map(([, d]) => criarFalta(n, d, estoque ? estoque.value : estoques[0])));
       r.forEach((x, i) => { if (x.status === 'fulfilled') { lista.splice(lista.indexOf(prontos[i][0]), 1); prontos[i][0].el.remove(); } });
       const falhas = r.filter(x => x.status === 'rejected');
       if (falhas.length) throw r.length === falhas.length ? falhas[0].reason : new Aviso('Alguns itens não foram salvos. Eles continuam na tela; tente de novo.');

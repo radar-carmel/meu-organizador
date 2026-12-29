@@ -127,9 +127,10 @@ service cloud.firestore {
 
       allow read: if ativo();
 
-      // Cada separação registra no próprio estoque; a administração, em qualquer um.
+      // Cada separação registra no próprio estoque; o atendimento, pelos estoques ES e SC; a administração, em qualquer um.
       allow create: if ativo() && estoqueDe(novo()) in estoques()
-        && (perfil().admin == true || perfil().setor == estoqueDe(novo()))
+        && (perfil().admin == true || perfil().setor == estoqueDe(novo())
+          || (perfil().setor == 'atendimento' && estoqueDe(novo()) in ['separacao_es', 'separacao_sc']))
         && novo().keys().hasOnly(['nota', 'sku', 'produto', 'marca', 'quantidade', 'observacao', 'foraCatalogo',
              'etapa', 'aberta', 'etapaDesde', 'versao', 'criadoPor', 'criadoNome', 'criadoEm',
              'previsao', 'primeiraPrevisao', 'respondidaEm', 'chegouEm', 'epi', 'estoque'])
