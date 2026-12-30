@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=02103d7ca1';
-import * as L from './logica.js?v=02103d7ca1';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=d15401e10a';
+import * as L from './logica.js?v=d15401e10a';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -442,7 +442,7 @@ function telaFila(main) {
   const filtro = E.perfil.admin && h('select', { 'aria-label': 'Setor', onchange: ev => { E.setorFila = ev.target.value; contar(); desenhar(); } },
     h('option', { value: '' }, 'Todos os setores'), L.COM_FILA.map(s => h('option', { value: s, selected: s === E.setorFila }, SETORES[s])));
   const agrupar = compras && h('label', { class: 'marcar' }, h('input', { type: 'checkbox', checked: E.agrupar, onchange: ev => { E.agrupar = ev.target.checked; desenhar(); } }), 'Agrupar por marca');
-  const marca = (compras || recebidos().length) && seletorMarca('marcafila');
+  const marca = (compras || recebidos().length > 0) && seletorMarca('marcafila');
   main.append(topo('Minha fila', filtro, marca && marca.el, agrupar), lista);
   desenhar = () => {
     if (!E.carregou) return lista.replaceChildren(h('p', { class: 'vazio' }, 'Carregando…'));
