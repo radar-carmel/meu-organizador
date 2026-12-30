@@ -25,6 +25,8 @@ test('previsão: em qualquer nota aberta sem chegada, e a fila em ordem de data'
   const acao = f => L.acoesDa(f).filter(([, a]) => a.todos).map(([, a]) => a.botao);
   for (const etapa of ['cliente', 'chegada', 'envio', 'devolucao']) { assert.deepEqual(acao({ etapa, previsao: null }), ['Informar previsão']); assert.deepEqual(acao({ etapa, previsao: '2026-12-30' }), ['Alterar previsão']); assert.deepEqual(acao({ etapa, previsao: '2026-12-30', chegouEm: new Date() }), []); }
   assert.deepEqual(acao({ etapa: 'previsao', previsao: '2026-12-30' }), ['Informar previsão']);
+  const p = { previsao: '2026-12-30' }; for (const etapa of ['cliente', 'chegada', 'envio', 'devolucao']) { assert.equal(L.dataPrevista({ etapa, ...p }), p.previsao); assert.equal(L.dataPrevista({ etapa, ...p, chegouEm: new Date() }), null); }
+  for (const etapa of ['previsao', 'avisar', 'finalizado', 'cancelado', 'anulada']) assert.equal(L.dataPrevista({ etapa, ...p }), null);
   for (const etapa of ['avisar', 'finalizado', 'cancelado', 'anulada']) assert.deepEqual(acao({ etapa, previsao: null }), []);
   const fila = [{ id: 1, etapa: 'chegada', previsao: null }, { id: 2, etapa: 'chegada', previsao: '2027-01-05' }, { id: 3, etapa: 'previsao', previsao: '2026-12-01' }, { id: 4, etapa: 'cliente', previsao: '2026-12-31' }];
   assert.deepEqual(L.porPrevisao(fila).map(f => f.id), [4, 2, 1, 3]);
@@ -63,7 +65,7 @@ test('lista da marca soma o mesmo SKU', () => {
   assert.match(t, /1 - A: 5 un\./); assert.match(t, /2 - B: 1 un\./);
 });
 test('marcas aguardadas: a mais próxima primeiro', () => {
-  const f = (marca, previsao, quantidade) => ({ marca, previsao, quantidade });
+  const f = (marca, previsao, quantidade) => ({ etapa: 'chegada', marca, previsao, quantidade });
   const r = L.chegadasPorMarca([f('B', null, 1), f('A', '2026-12-30', 2), f('C', '2026-12-28', 1), f('a', '2026-12-29', 3)]);
   assert.deepEqual(r.map(g => [g.nome, g.proxima, g.unidades]), [['C', '2026-12-28', 1], ['A', '2026-12-29', 5], ['B', null, 1]]);
 });

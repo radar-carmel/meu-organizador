@@ -29,8 +29,8 @@ export const setorDe = (f, etapa = f.etapa) => donoDe(f, ETAPAS[etapa]?.setor);
 
 // Etapas em que o produto ainda pode estar para chegar. Informada a previsão, o atendimento fala com o cliente.
 const SEM_CHEGADA = ['previsao', 'cliente', 'chegada', 'envio', 'devolucao'];
-// Se a nota voltou para "Verificar previsão", a data antiga já não vale.
-export const dataPrevista = f => f.etapa === 'previsao' ? null : f.previsao || null;
+// Data que ainda vale: some quando o produto chega ou quando a nota volta para "Verificar previsão".
+export const dataPrevista = f => f.etapa === 'previsao' || f.chegouEm || !SEM_CHEGADA.includes(f.etapa) ? null : f.previsao || null;
 
 // todos: qualquer setor pode fazer.
 // recebe: também pode ser feita por quem informa a chegada daquele estoque (marcado no acesso da pessoa).

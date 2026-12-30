@@ -53,7 +53,8 @@ main { max-width: 1440px; margin: auto; padding: 24px; }
 
 .lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 14px; }
 .cartao { display: grid; gap: 10px; align-content: start; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
-.cartao .cab { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.cartao .cab { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; align-items: center; }
+.cartao .cab .nota { margin-right: auto; }
 .cartao .produto { font-weight: 600; overflow-wrap: anywhere; }
 .cartao .fim { display: flex; flex-wrap: wrap; gap: 8px; }
 .cartao .fim button { flex: 1 1 auto; }
@@ -73,7 +74,7 @@ main { max-width: 1440px; margin: auto; padding: 24px; }
 .coluna { padding: 12px; background: var(--surface2); border-radius: 12px; display: grid; gap: 10px; }
 .coluna h2 { font: 600 15px 'Poppins', sans-serif; }
 .coluna .cartao { padding: 12px; width: 100%; text-align: left; font-weight: 400; }
-.coluna .cab { flex-wrap: wrap; }
+.coluna .cab { justify-content: flex-start; }
 
 .painel { padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; display: grid; gap: 16px; }
 .estreito { max-width: 760px; }
@@ -159,9 +160,6 @@ nav button { padding-left: 11px; padding-right: 11px; }
   .lista .meio { gap: 4px; }
   .lista .escolhido { justify-self: start; padding: 4px 12px; }
 }
-/* Data prevista no meio do cartão */
-.prevista.amarelo, .prevista.vermelho { padding: 2px 10px; border-radius: 999px; }
-.prevista.amarelo { background: var(--amarelo-light); color: var(--amarelo); } .prevista.vermelho { background: var(--vermelho-light); color: var(--vermelho); }
 /* Com quatro botões ou mais, eles quebram em duas linhas para não espremer o texto. */
 @media (min-width: 900px) { .lista .fim:has(button:nth-child(4)) { max-width: 400px; } }
 @media (min-width: 1200px) { .lista .fim:has(button:nth-child(4)) { max-width: 448px; } .lista .fim:has(button:nth-child(5)) { max-width: 560px; } }

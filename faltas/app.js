@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=c6fc222041';
-import * as L from './logica.js?v=c6fc222041';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=02103d7ca1';
+import * as L from './logica.js?v=02103d7ca1';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -368,12 +368,16 @@ function ir(tela) {
 const topo = (titulo, ...extra) => h('div', { class: 'topo' }, h('h1', null, titulo), h('div', { class: 'linha' }, extra));
 
 // ---------- Cartões ----------
-// Na lista do que está para chegar, o que importa é a data; nas outras, há quanto tempo a nota espera.
-const etiquetaTempo = (f, chegando) => {
-  const a = new Date(), porData = f.etapa === 'chegada' || (chegando && L.dataPrevista(f));
-  const cor = porData ? L.alertaChegada(f, a, ALERTAS, EXPEDIENTE) : L.alerta(f, a, ALERTAS, EXPEDIENTE);
-  const texto = porData ? (cor === 'vermelho' ? `atrasado, era ${L.dataBR(f.previsao)}` : f.previsao ? `chega ${L.dataBR(f.previsao)}` : 'sem previsão') : L.haQuanto(f.etapaDesde, a);
-  return h('span', { class: 'tempo ' + cor }, texto);
+// Toda nota com previsão mostra a data, em qualquer tela, até o produto chegar.
+const etiquetaData = f => {
+  const cor = L.alertaChegada(f, new Date(), ALERTAS, EXPEDIENTE), data = L.dataPrevista(f);
+  return data && h('span', { class: 'tempo ' + cor }, `${cor === 'vermelho' ? 'atrasado, era' : 'chega'} ${L.dataBR(data)}`);
+};
+// Ao lado, há quanto tempo a nota espera pelo setor. Na lista do que está para chegar, basta a data.
+const etiquetas = (f, chegando) => {
+  const data = etiquetaData(f), a = new Date();
+  if (f.etapa === 'chegada') return data || h('span', { class: 'tempo' }, 'sem previsão');
+  return [data, !(chegando && data) && h('span', { class: 'tempo ' + L.alerta(f, a, ALERTAS, EXPEDIENTE) }, L.haQuanto(f.etapaDesde, a))];
 };
 const mesmaNota = f => E.faltas.filter(x => x.nota === f.nota && x.id !== f.id).length;
 
@@ -385,18 +389,18 @@ function cartaoFixo(f, titulo, etiqueta, texto) {
   // A lista de encerradas não é ao vivo: o cartão se refaz depois de um comentário.
   const aoComentar = c => el.replaceWith(cartaoFixo({ ...f, comentario: c }, titulo, etiqueta, texto));
   const el = h('article', { class: 'cartao' },
-    h('div', { class: 'cab' }, h('span', { class: 'nota' }, titulo), h('span', { class: 'tempo' }, etiqueta)),
+    h('div', { class: 'cab' }, h('span', { class: 'nota' }, titulo), etiquetaData(f), h('span', { class: 'tempo' }, etiqueta)),
     h('div', { class: 'meio' }, descricao(f), h('div', null, texto)),
     h('div', { class: 'fim' }, botaoEnviar(f), botaoPrevisao(f), h('button', { onclick: () => dialogoDetalhe(f, aoComentar) }, ehLogistica() ? 'Detalhes e comentário' : 'Detalhes')));
   return el;
 }
 
 function resumoCartao(f, situacao) {
-  const outras = mesmaNota(f), chegando = typeof situacao === 'string'; // nessa lista a etiqueta já mostra a data
-  return [h('div', { class: 'cab' }, h('span', { class: 'nota' }, `Nota ${f.nota}`), etiquetaTempo(f, chegando)), h('div', { class: 'meio' },
+  const outras = mesmaNota(f), chegando = typeof situacao === 'string';
+  return [h('div', { class: 'cab' }, h('span', { class: 'nota' }, `Nota ${f.nota}`), etiquetas(f, chegando)), h('div', { class: 'meio' },
     descricao(f),
     (f.etapa === 'cliente') && f.chegouEm && h('div', { class: 'escolhido' }, 'O produto já chegou. Confirme com o cliente e solicite o envio.'),
-    (f.etapa === 'cliente') && !f.chegouEm && !(chegando && L.dataPrevista(f)) && h('div', null, 'Previsão: ', h('strong', { class: 'prevista ' + L.alertaChegada(f, new Date(), ALERTAS, EXPEDIENTE) }, L.dataBR(f.previsao))),
+    (f.etapa === 'cliente') && !f.chegouEm && !L.dataPrevista(f) && h('div', null, 'Previsão: ', h('strong', null, L.dataBR(f.previsao))),
     (f.etapa === 'avisar') && h('div', { class: 'escolhido' }, 'Pedido enviado. Falta informar o cliente.'),
     outras > 0 && h('small', null, `Mais ${outras} ${outras === 1 ? 'item' : 'itens'} desta nota em aberto`),
     chegando && h('small', null, situacao))];
