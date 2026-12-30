@@ -121,8 +121,10 @@ service cloud.firestore {
       }
       // Alguém de compras pode ser marcado para informar a chegada por um estoque.
       function informaChegada(acao, o, p) { return acao in ['chegou', 'chegou_antes'] && estoqueDe(o) in p.get('recebe', []); }
+      // A separação do estoque da falta também informa e muda a previsão.
+      function previsaoDoEstoque(acao, o, p) { return acao in ['previsao_informada', 'previsao_alterada'] && p.setor == estoqueDe(o); }
       function passoValido(r, acao, n, o, p, campos) {
-        return (p.admin == true || p.setor == donoDe(r[0], o) || informaChegada(acao, o, p)) && (o.etapa == r[1] || (acao == 'chegou_antes' && o.etapa == 'previsao')) && n.etapa == r[2]
+        return (p.admin == true || p.setor == donoDe(r[0], o) || informaChegada(acao, o, p) || previsaoDoEstoque(acao, o, p)) && (o.etapa == r[1] || (acao == 'chegou_antes' && o.etapa == 'previsao')) && n.etapa == r[2]
           && n.etapaDesde == request.time
           && campos.hasOnly(r[3].concat(['etapa', 'etapaDesde', 'versao']))
           && extras(acao, n, o);

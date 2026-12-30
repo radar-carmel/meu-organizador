@@ -123,7 +123,8 @@ const PASSOS = [
 ];
 for (const [dono, acao, de, para, d] of PASSOS) test(`passo ${acao} de ${de}`, async () => {
   await semear(de);
-  for (const u of ['sep', 'com', 'ate', 'ina', 'estranho'].filter(x => x !== dono)) await assertFails(passo(u, acao, de, para, d));
+  // A separação do estoque da falta também informa e muda a previsão (teste próprio abaixo).
+  for (const u of ['sep', 'com', 'ate', 'ina', 'estranho'].filter(x => x !== dono && !(x === 'sep' && acao.startsWith('previsao_')))) await assertFails(passo(u, acao, de, para, d));
   await assertFails(passo(dono, acao, de, para, d, null));                       // sem histórico
   await assertFails(passo(dono, acao, de, para, { ...d, nota: '999' }));         // muda outro campo
   await assertFails(passo(dono, acao, de, para, { ...d, versao: 3 }));           // pula versão
@@ -283,4 +284,20 @@ test('prazo da marca só muda junto com a chegada', async () => {
   b.set(doc(db, 'faltas/f/historico/2'), hist('com', 2, 'chegou', 'chegada', 'envio')); b.set(doc(db, 'marcas/m'), m);
   await assertSucceeds(b.commit());
   await assertFails(setDoc(doc(como('com'), 'marcas/m'), { ...m, chegadas: 2 }));
+});
+
+test('separação informa e muda a previsão só do próprio estoque', async () => {
+  const d = { ...prev, respondidaEm: agora };
+  for (const [u, e] of [['sep', undefined], ['ses', 'separacao_es'], ['ssc', 'separacao_sc']]) {
+    const x = e ? { estoque: e } : {};
+    await semear('previsao', x); await assertSucceeds(passo(u, 'previsao_informada', 'previsao', 'cliente', d));
+    await semear('chegada', { ...x, ...prev, respondidaEm: passado }); await assertSucceeds(passo(u, 'previsao_alterada', 'chegada', 'cliente', { previsao: '2027-01-15' }));
+  }
+  await semear('previsao', { estoque: 'separacao_es' });
+  for (const u of ['sep', 'ssc', 'log', 'ate']) await assertFails(passo(u, 'previsao_informada', 'previsao', 'cliente', d));
+  await semear('chegada', { estoque: 'separacao_sc', ...prev, respondidaEm: passado });
+  for (const u of ['sep', 'ses', 'log']) await assertFails(passo(u, 'previsao_alterada', 'chegada', 'cliente', { previsao: '2027-01-15' }));
+  // Continua sem poder registrar a chegada no lugar de compras nem pular etapas.
+  await assertFails(passo('ssc', 'chegou', 'chegada', 'envio', { chegouEm: agora }));
+  await semear('previsao', { estoque: 'separacao_es' }); await assertFails(passo('ses', 'previsao_informada', 'previsao', 'chegada', d));
 });

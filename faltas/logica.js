@@ -28,16 +28,17 @@ export const donoDe = (f, setor) => setor === 'compras' ? setorCompras(f) : seto
 export const setorDe = (f, etapa = f.etapa) => donoDe(f, ETAPAS[etapa]?.setor);
 
 // recebe: também pode ser feita por quem informa a chegada daquele estoque (marcado no acesso da pessoa).
+// estoque: também pode ser feita pela separação do estoque da falta.
 export const ACOES = {
   criada:              { feito: 'registrou a falta' },
-  previsao_informada:  { de: 'previsao', para: 'cliente', botao: 'Informar previsão', feito: 'informou a previsão' },
+  previsao_informada:  { de: 'previsao', para: 'cliente', estoque: true, botao: 'Informar previsão', feito: 'informou a previsão' },
   chegou_antes:        { de: ['previsao', 'cliente'], para: 'cliente', setor: 'separacao', recebe: true, quando: f => !f.chegouEm, botao: 'Produto chegou', feito: 'registrou que o produto chegou antes da resposta do cliente' },
   cliente_aguarda:     { de: 'cliente', quando: f => !f.chegouEm, para: 'chegada', botao: 'Cliente aguarda', feito: 'confirmou que o cliente aguarda' },
   solicitar_envio:     { de: 'cliente', para: 'envio', quando: f => !!f.chegouEm, botao: 'Solicitar envio', feito: 'confirmou com o cliente e solicitou o envio' },
   ja_enviado:          { de: 'cliente', para: 'finalizado', quando: f => !!f.chegouEm, botao: 'Já foi enviado, finalizar', feito: 'informou o cliente e finalizou, porque o pedido já tinha sido enviado' },
   cliente_nao_aguarda: { de: 'cliente', para: 'devolucao', botao: 'Não aguarda', feito: 'informou que o cliente não aguarda' },
   chegou:              { de: 'chegada', para: 'envio', recebe: true, botao: 'Produto chegou', feito: 'registrou a chegada do produto' },
-  previsao_alterada:   { de: 'chegada', para: 'cliente', botao: 'Data mudou', feito: 'mudou a previsão' },
+  previsao_alterada:   { de: 'chegada', para: 'cliente', estoque: true, botao: 'Data mudou', feito: 'mudou a previsão' },
   chegou_enviado:      { de: 'chegada', para: 'avisar', setor: 'separacao', botao: 'Chegou e foi enviado', feito: 'registrou a chegada e enviou o pedido' },
   enviado:             { de: 'envio', para: 'avisar', botao: 'Pedido enviado', feito: 'enviou o pedido' },
   cliente_avisado:     { de: 'avisar', para: 'finalizado', botao: 'Cliente informado', feito: 'informou o cliente do envio' },

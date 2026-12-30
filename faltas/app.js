@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=f2bfa4af49';
-import * as L from './logica.js?v=f2bfa4af49';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=f327943cb1';
+import * as L from './logica.js?v=f327943cb1';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -194,7 +194,8 @@ const ehSeparacao = () => !E.perfil.admin && L.ESTOQUES.includes(E.perfil.setor)
 // Cada compras e cada separação só vê o que é seu.
 const informaChegada = f => !!E.perfil.recebe?.includes(L.estoqueDe(f)); // compras que recebe por um estoque
 const visivel = f => ehCompras() ? L.setorCompras(f) === E.perfil.setor || (informaChegada(f) && aguardaChegar(f)) : !ehSeparacao() || L.estoqueDe(f) === E.perfil.setor;
-const pode = (a, f) => E.perfil.admin || (a.setor ? L.donoDe(f, a.setor) : L.setorDe(f, a.de)) === E.perfil.setor || (!!a.recebe && informaChegada(f));
+const pode = (a, f) => E.perfil.admin || (a.setor ? L.donoDe(f, a.setor) : L.setorDe(f, a.de)) === E.perfil.setor || (!!a.recebe && informaChegada(f))
+  || (!!a.estoque && L.estoqueDe(f) === E.perfil.setor); // a separação também informa e muda a previsão do seu estoque
 const minhaFila = () => E.faltas.filter(f => {
   if (!exigeAcao(f)) return false;
   const setor = L.setorDe(f);
@@ -399,8 +400,10 @@ function resumoCartao(f, situacao) {
     outras > 0 && h('small', null, `Mais ${outras} ${outras === 1 ? 'item' : 'itens'} desta nota em aberto`),
     typeof situacao === 'string' && h('small', null, situacao))];
 }
+// O que a pessoa só faz como estoque (informar ou mudar a previsão) fica depois do botão principal dela.
+const extraDoEstoque = (a, f) => !!a.estoque && !E.perfil.admin && L.setorDe(f, a.de) !== E.perfil.setor;
 function botoes(f) {
-  return L.acoesDa(f).filter(([, a]) => pode(a, f)).map(([id, a], i) =>
+  return L.acoesDa(f).filter(([, a]) => pode(a, f)).sort(([, a], [, b]) => extraDoEstoque(a, f) - extraDoEstoque(b, f)).map(([id, a], i) =>
     h('button', { class: i === 0 ? 'forte' : '', onclick: () => dialogoAcao(f, id) }, a.botao));
 }
 const botaoEnviar = f => f.aberta && h('button', { onclick: () => dialogoEnviar(f) }, 'Enviar para outro setor');
@@ -542,7 +545,8 @@ function telaPainel(main) {
     marcas.value = E.marca;
     const q = L.normalizar(E.busca);
     const vis = E.faltas.filter(f => (!E.marca || L.idMarca(f.marca) === E.marca) && (!q || L.normalizar(`${f.nota} ${f.sku} ${f.produto}`).includes(q)));
-    const de = Object.fromEntries(ABERTAS.map(e => [e, vis.filter(f => f.etapa === e)]));
+    // Aguardando chegada: a data mais próxima no topo, sem data no fim.
+    const de = Object.fromEntries(ABERTAS.map(e => [e, e === 'chegada' ? L.porPrevisao(vis.filter(f => f.etapa === e)) : vis.filter(f => f.etapa === e)]));
     abas.replaceChildren(...ABERTAS.map(e => h('button', { 'aria-pressed': String(e === E.aba), onclick: () => { E.aba = e; desenhar(); } }, `${ETAPAS[e].nome} (${de[e].length})`)));
     quadro.replaceChildren(...ABERTAS.map(e => h('section', { class: 'coluna' + (e === E.aba ? ' ativa' : '') },
       h('div', null, h('h2', null, `${ETAPAS[e].nome} (${de[e].length})`), h('small', null, dono(ETAPAS[e].setor))),
