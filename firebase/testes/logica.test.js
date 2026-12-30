@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as L from '../../faltas/logica.js';
 import { esperada, usadas } from './versao.js';
 
-const exp = { inicio: '08:00', fim: '17:30', dias: [1, 2, 3, 4, 5] }, lim = { amarelo: 2, vermelho: 4 };
+const exp = { inicio: '08:00', fim: '17:30', dias: [1, 2, 3, 4, 5] }, lim = { amarelo: 2, vermelho: 4, chegada: 1 };
 
 test('horas de expediente ignoram noite e fim de semana', () => {
   assert.equal(L.horasUteis(new Date(2026, 11, 18, 17), new Date(2026, 11, 21, 9), exp), 1.5); // sexta 17h a segunda 9h, com saída às 17h30
@@ -15,8 +15,19 @@ test('alertas', () => {
   assert.equal(L.alerta(f, new Date(2026, 11, 21, 11), lim, exp), 'amarelo');
   assert.equal(L.alerta(f, new Date(2026, 11, 21, 13), lim, exp), 'vermelho');
   const c = { etapa: 'chegada', previsao: '2026-12-21' };
-  assert.equal(L.alerta(c, new Date(2026, 11, 21, 23), lim, exp), '');
-  assert.equal(L.alerta(c, new Date(2026, 11, 22, 0, 1), lim, exp), 'vermelho');
+  // 21/12 é segunda: amarela desde a sexta, o dia útil anterior, até o próprio dia.
+  for (const [dia, cor] of [[17, ''], [18, 'amarelo'], [20, 'amarelo'], [21, 'amarelo'], [22, 'vermelho']]) assert.equal(L.alerta(c, new Date(2026, 11, dia, 0, 1), lim, exp), cor, `dia ${dia}`);
+  assert.equal(L.alerta(c, new Date(2026, 11, 21, 23, 59), lim, exp), 'amarelo');
+  assert.equal(L.alertaChegada({ etapa: 'cliente', previsao: '2026-12-23' }, new Date(2026, 11, 22, 9), lim, exp), 'amarelo'); assert.equal(L.alertaChegada({ etapa: 'cliente', previsao: '2026-12-23' }, new Date(2026, 11, 21, 9), lim, exp), '');
+  assert.equal(L.alertaChegada({ etapa: 'previsao', previsao: '2026-12-01' }, new Date(2026, 11, 22), lim, exp), ''); assert.equal(L.alertaChegada({ etapa: 'chegada', previsao: null }, new Date(), lim, exp), '');
+});
+test('previsão: em qualquer nota aberta sem chegada, e a fila em ordem de data', () => {
+  const acao = f => L.acoesDa(f).filter(([, a]) => a.todos).map(([, a]) => a.botao);
+  for (const etapa of ['cliente', 'chegada', 'envio', 'devolucao']) { assert.deepEqual(acao({ etapa, previsao: null }), ['Informar previsão']); assert.deepEqual(acao({ etapa, previsao: '2026-12-30' }), ['Alterar previsão']); assert.deepEqual(acao({ etapa, previsao: '2026-12-30', chegouEm: new Date() }), []); }
+  assert.deepEqual(acao({ etapa: 'previsao', previsao: '2026-12-30' }), ['Informar previsão']);
+  for (const etapa of ['avisar', 'finalizado', 'cancelado', 'anulada']) assert.deepEqual(acao({ etapa, previsao: null }), []);
+  const fila = [{ id: 1, etapa: 'chegada', previsao: null }, { id: 2, etapa: 'chegada', previsao: '2027-01-05' }, { id: 3, etapa: 'previsao', previsao: '2026-12-01' }, { id: 4, etapa: 'cliente', previsao: '2026-12-31' }];
+  assert.deepEqual(L.porPrevisao(fila).map(f => f.id), [4, 2, 1, 3]);
 });
 test('CSV: separadores, aspas, acentos e zeros à esquerda', () => {
   assert.deepEqual(L.lerCSV('\ufeffa;b\r\n"x;1";"diz ""oi"""\r\n'), [['a', 'b'], ['x;1', 'diz "oi"']]);
@@ -100,7 +111,7 @@ test('envio para outro setor: destinos e etapa de entrada', () => {
 });
 test('ações mudam quando o produto já chegou', () => {
   const ids = f => L.acoesDa(f).map(a => a[0]);
-  assert.deepEqual(ids({ etapa: 'cliente' }), ['chegou_antes', 'cliente_aguarda', 'cliente_nao_aguarda']);
+  assert.deepEqual(ids({ etapa: 'cliente' }), ['previsao_informada', 'chegou_antes', 'cliente_aguarda', 'cliente_nao_aguarda']);
   assert.deepEqual(ids({ etapa: 'cliente', chegouEm: new Date() }), ['solicitar_envio', 'ja_enviado', 'cliente_nao_aguarda']);
   assert.deepEqual(ids({ etapa: 'finalizado' }), []);
 });

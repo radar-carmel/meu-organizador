@@ -4,8 +4,8 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocs, setDoc, onSnapshot, query, where, orderBy, limit, startAfter,
   runTransaction, serverTimestamp, terminate, clearIndexedDbPersistence } from './vendor/firebase-firestore.js';
-import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=f2bfa4af49';
-import * as L from './logica.js?v=f2bfa4af49';
+import { firebaseConfig, ALERTAS, EXPEDIENTE, DOMINIO_INTERNO } from './config.js?v=c6fc222041';
+import * as L from './logica.js?v=c6fc222041';
 
 const { SETORES, ETAPAS, ABERTAS, ACOES } = L;
 const $app = document.getElementById('app');
@@ -194,7 +194,7 @@ const ehSeparacao = () => !E.perfil.admin && L.ESTOQUES.includes(E.perfil.setor)
 // Cada compras e cada separação só vê o que é seu.
 const informaChegada = f => !!E.perfil.recebe?.includes(L.estoqueDe(f)); // compras que recebe por um estoque
 const visivel = f => ehCompras() ? L.setorCompras(f) === E.perfil.setor || (informaChegada(f) && aguardaChegar(f)) : !ehSeparacao() || L.estoqueDe(f) === E.perfil.setor;
-const pode = (a, f) => E.perfil.admin || (a.setor ? L.donoDe(f, a.setor) : L.setorDe(f, a.de)) === E.perfil.setor || (!!a.recebe && informaChegada(f));
+const pode = (a, f) => E.perfil.admin || a.todos || (a.setor ? L.donoDe(f, a.setor) : L.setorDe(f, a.de)) === E.perfil.setor || (!!a.recebe && informaChegada(f));
 const minhaFila = () => E.faltas.filter(f => {
   if (!exigeAcao(f)) return false;
   const setor = L.setorDe(f);
@@ -302,7 +302,7 @@ function mudar(falta, acao, { previsao = null, detalhe = '', setor } = {}) {
       if (setor.startsWith('compras')) novo.epi = setor === 'compras_epi';
       if (para === 'previsao') novo.chegouEm = null; // compras vai informar de novo
     }
-    if (acao === 'previsao_informada' && !f.respondidaEm) novo.respondidaEm = serverTimestamp(); // vale a primeira resposta
+    if (acao.startsWith('previsao_') && !f.respondidaEm) novo.respondidaEm = serverTimestamp(); // vale a primeira resposta
     if (f.aberta && !ETAPAS[para].aberta) { novo.aberta = false; novo.fechadaEm = serverTimestamp(); }
     tx.update(ref, novo);
     tx.set(doc(ref, 'historico', String(versao)), historico(versao, acao, f.etapa, para, detalhe));
@@ -368,9 +368,11 @@ function ir(tela) {
 const topo = (titulo, ...extra) => h('div', { class: 'topo' }, h('h1', null, titulo), h('div', { class: 'linha' }, extra));
 
 // ---------- Cartões ----------
-const etiquetaTempo = f => {
-  const a = new Date(), cor = L.alerta(f, a, ALERTAS, EXPEDIENTE);
-  const texto = f.etapa === 'chegada' ? (cor ? `atrasado, era ${L.dataBR(f.previsao)}` : f.previsao ? `chega ${L.dataBR(f.previsao)}` : 'sem previsão') : L.haQuanto(f.etapaDesde, a);
+// Na lista do que está para chegar, o que importa é a data; nas outras, há quanto tempo a nota espera.
+const etiquetaTempo = (f, chegando) => {
+  const a = new Date(), porData = f.etapa === 'chegada' || (chegando && L.dataPrevista(f));
+  const cor = porData ? L.alertaChegada(f, a, ALERTAS, EXPEDIENTE) : L.alerta(f, a, ALERTAS, EXPEDIENTE);
+  const texto = porData ? (cor === 'vermelho' ? `atrasado, era ${L.dataBR(f.previsao)}` : f.previsao ? `chega ${L.dataBR(f.previsao)}` : 'sem previsão') : L.haQuanto(f.etapaDesde, a);
   return h('span', { class: 'tempo ' + cor }, texto);
 };
 const mesmaNota = f => E.faltas.filter(x => x.nota === f.nota && x.id !== f.id).length;
@@ -385,27 +387,30 @@ function cartaoFixo(f, titulo, etiqueta, texto) {
   const el = h('article', { class: 'cartao' },
     h('div', { class: 'cab' }, h('span', { class: 'nota' }, titulo), h('span', { class: 'tempo' }, etiqueta)),
     h('div', { class: 'meio' }, descricao(f), h('div', null, texto)),
-    h('div', { class: 'fim' }, botaoEnviar(f), h('button', { onclick: () => dialogoDetalhe(f, aoComentar) }, ehLogistica() ? 'Detalhes e comentário' : 'Detalhes')));
+    h('div', { class: 'fim' }, botaoEnviar(f), botaoPrevisao(f), h('button', { onclick: () => dialogoDetalhe(f, aoComentar) }, ehLogistica() ? 'Detalhes e comentário' : 'Detalhes')));
   return el;
 }
 
 function resumoCartao(f, situacao) {
-  const outras = mesmaNota(f);
-  return [h('div', { class: 'cab' }, h('span', { class: 'nota' }, `Nota ${f.nota}`), etiquetaTempo(f)), h('div', { class: 'meio' },
+  const outras = mesmaNota(f), chegando = typeof situacao === 'string'; // nessa lista a etiqueta já mostra a data
+  return [h('div', { class: 'cab' }, h('span', { class: 'nota' }, `Nota ${f.nota}`), etiquetaTempo(f, chegando)), h('div', { class: 'meio' },
     descricao(f),
     (f.etapa === 'cliente') && f.chegouEm && h('div', { class: 'escolhido' }, 'O produto já chegou. Confirme com o cliente e solicite o envio.'),
-    (f.etapa === 'cliente') && !f.chegouEm && h('div', null, 'Previsão: ', h('strong', null, L.dataBR(f.previsao))),
+    (f.etapa === 'cliente') && !f.chegouEm && !(chegando && L.dataPrevista(f)) && h('div', null, 'Previsão: ', h('strong', { class: 'prevista ' + L.alertaChegada(f, new Date(), ALERTAS, EXPEDIENTE) }, L.dataBR(f.previsao))),
     (f.etapa === 'avisar') && h('div', { class: 'escolhido' }, 'Pedido enviado. Falta informar o cliente.'),
     outras > 0 && h('small', null, `Mais ${outras} ${outras === 1 ? 'item' : 'itens'} desta nota em aberto`),
-    typeof situacao === 'string' && h('small', null, situacao))];
+    chegando && h('small', null, situacao))];
 }
 function botoes(f) {
-  return L.acoesDa(f).filter(([, a]) => pode(a, f)).map(([id, a], i) =>
+  return L.acoesDa(f).filter(([, a]) => pode(a, f) && (!a.todos || devePrever(f))).map(([id, a], i) =>
     h('button', { class: i === 0 ? 'forte' : '', onclick: () => dialogoAcao(f, id) }, a.botao));
 }
+// Informar a previsão é a tarefa de compras; para os outros, é uma opção a mais na nota.
+const devePrever = f => f.etapa === 'previsao' && (E.perfil.admin || L.setorDe(f) === E.perfil.setor);
+const botaoPrevisao = f => { const x = !devePrever(f) && L.acoesDa(f).find(([, a]) => a.todos); return x && h('button', { onclick: () => dialogoAcao(f, x[0]) }, x[1].botao); };
 const botaoEnviar = f => f.aberta && h('button', { onclick: () => dialogoEnviar(f) }, 'Enviar para outro setor');
 const cartao = (f, situacao) => h('article', { class: 'cartao' }, resumoCartao(f, situacao),
-  h('div', { class: 'fim' }, botoes(f), botaoEnviar(f), h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')));
+  h('div', { class: 'fim' }, botoes(f), botaoEnviar(f), botaoPrevisao(f), h('button', { onclick: () => dialogoDetalhe(f) }, 'Detalhes')));
 
 // Lista de marcas para filtrar; devolve a escolhida, ou '' se ela não tem mais itens.
 function seletorMarca(id) {
@@ -422,7 +427,7 @@ function seletorMarca(id) {
 
 // ---------- Minha fila ----------
 // A separação vê também o que ainda não teve resposta, porque o produto pode chegar antes.
-const ESPERA = { previsao: 'Compras ainda não informou a previsão', cliente: 'Atendimento está consultando o cliente', chegada: 'O cliente está aguardando' };
+const ESPERA = { previsao: 'Previsão ainda não informada', cliente: 'Atendimento está consultando o cliente', chegada: 'O cliente está aguardando' };
 const aguardaChegar = f => f.etapa in ESPERA && !f.chegouEm;
 
 function telaFila(main) {
@@ -480,7 +485,7 @@ function variasChegadas(g) {
     const juntas = g.faltas.filter(f => f.etapa === 'chegada' && pode(ACOES[acao], f));
     return juntas.length > 1 && h('button', { onclick: () => dialogoLote(g, juntas, acao) }, texto);
   };
-  return h('div', { class: 'linha' }, lote('chegou', 'Chegaram vários'), lote('previsao_alterada', 'Data mudou para vários'));
+  return (E.perfil.admin || ehCompras()) && h('div', { class: 'linha' }, lote('chegou', 'Chegaram vários'), lote('previsao_alterada', 'Alterar previsão de vários'));
 }
 
 async function copiar(texto) {
@@ -672,9 +677,9 @@ function dialogoAcao(f, acao) {
   const obs = h('textarea', { maxlength: 400, rows: 2 });
   formulario(ACOES[acao].botao, [
     h('p', null, h('strong', null, `Nota ${f.nota}`), h('br'), `${f.produto} · ${f.quantidade} un.`),
-    (comData || (f.etapa === 'cliente' && !f.chegouEm)) && prazo(f.marca), prev && prev.el,
+    (comData || (f.etapa === 'cliente' && !f.chegouEm)) && prazo(f.marca), comData && L.dataPrevista(f) && h('p', null, 'Previsão atual: ', h('strong', null, L.dataBR(f.previsao))), prev && prev.el,
     campo('Observação, se precisar (não escreva dados do cliente)', obs),
-    h('small', null, ETAPAS[ACOES[acao].para].aberta ? `Vai para: ${SETORES[L.setorDe(f, ACOES[acao].para)]}, em "${ETAPAS[ACOES[acao].para].nome}".` : 'Esta falta será encerrada.')
+    h('small', null, acao === 'cliente_aguarda' ? `Vai para a fila da ${SETORES[L.estoqueDe(f)]}, em "Aguardando chegada".` : ETAPAS[ACOES[acao].para].aberta ? `Vai para: ${SETORES[L.setorDe(f, ACOES[acao].para)]}, em "${ETAPAS[ACOES[acao].para].nome}".` : 'Esta falta será encerrada.')
   ], 'Confirmar', async () => {
     await mudar(f, acao, { previsao: prev ? prev.ler() : null, detalhe: obs.value.trim() });
     avisar('Registrado.');
@@ -730,11 +735,11 @@ function dialogoDetalhe(f, aoComentar) {
   const texto = h('input', { maxlength: 400, 'aria-label': 'Comentário', placeholder: 'Comentário (sem dados do cliente)' });
   const d = abrirDialogo(`Nota ${f.nota}`, [
     h('dl', { class: 'dados' }, [['Produto', f.produto], ['SKU', f.sku || 'não informado'], ['Marca', f.marca || 'não informada'], ['Quantidade', f.quantidade], ['Estoque', SETORES[L.estoqueDe(f)]],
-      ['Etapa', ETAPAS[f.etapa].nome], ['Previsão', f.etapa === 'previsao' ? 'aguardando compras' : f.respondidaEm ? L.dataBR(f.previsao) : f.chegouEm ? 'chegou antes da previsão de compras' : 'aguardando compras'], ['Observação', f.observacao]]
+      ['Etapa', ETAPAS[f.etapa].nome], ['Previsão', f.etapa === 'previsao' ? 'ainda não informada' : f.respondidaEm ? L.dataBR(f.previsao) : f.chegouEm ? 'chegou antes da previsão' : 'ainda não informada'], ['Observação', f.observacao]]
       .filter(x => x[1] !== '').map(([a, b]) => [h('dt', null, a), h('dd', null, String(b))])),
     f.foraCatalogo && h('div', null, h('span', { class: 'selo' }, 'Produto fora do catálogo')),
     prazo(f.marca),
-    h('div', { class: 'linha' }, [...botoes(f), botaoEnviar(f)].filter(Boolean).map(b => { b.addEventListener('click', () => d.close()); return b; })),
+    h('div', { class: 'linha' }, [...botoes(f), botaoEnviar(f), botaoPrevisao(f)].filter(Boolean).map(b => { b.addEventListener('click', () => d.close()); return b; })),
     h('h3', null, 'Histórico'), lista,
     h('form', { class: 'comentar', onsubmit: ev => {
       ev.preventDefault();
@@ -762,7 +767,7 @@ function telaResumo(main) {
   const baixar = h('button', { disabled: true, onclick: () => {
     const antigas = E.faltas.filter(a => !faltas.some(f => f.id === a.id)); // abertas antes do período também entram na cópia
     const dt = d => d ? d.toLocaleString('pt-BR') : '';
-    const csv = L.paraCSV([['Nota', 'SKU', 'Produto', 'Marca', 'Quantidade', 'Etapa', 'Registrada em', 'Registrada por', 'Compras respondeu em', 'Primeira previsão', 'Previsão atual', 'Chegou em', 'Encerrada em', 'Observação', 'Setor de compras', 'Estoque'],
+    const csv = L.paraCSV([['Nota', 'SKU', 'Produto', 'Marca', 'Quantidade', 'Etapa', 'Registrada em', 'Registrada por', 'Previsão informada em', 'Primeira previsão', 'Previsão atual', 'Chegou em', 'Encerrada em', 'Observação', 'Setor de compras', 'Estoque'],
       ...[...faltas, ...antigas].map(f => [f.nota, f.sku, f.produto, f.marca, f.quantidade, ETAPAS[f.etapa].nome, dt(f.criadoEm), f.criadoNome, dt(f.respondidaEm), f.primeiraPrevisao ? L.dataBR(f.primeiraPrevisao) : '', f.previsao ? L.dataBR(f.previsao) : '', dt(f.chegouEm), dt(f.fechadaEm), f.observacao, SETORES[L.setorCompras(f)], SETORES[L.estoqueDe(f)]])]);
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     h('a', { href: url, download: `faltas-${L.dataLocal(new Date())}.csv` }).click();
@@ -796,7 +801,7 @@ function telaResumo(main) {
     const extra = x => [x.atrasos && pl(x.atrasos, 'atraso', 'atrasos'), x.cancelados && pl(x.cancelados, 'cancelamento', 'cancelamentos')].filter(Boolean).join(' · ');
     corpo.replaceChildren(faltas.length === MAXIMO ? h('p', { class: 'atencao' }, `Período muito grande: mostrando os ${MAXIMO.toLocaleString('pt-BR')} registros mais recentes.`) : '', h('div', { class: 'numeros' },
       numero(E.faltas.length, 'abertas agora'), numero(paradas, 'atrasadas agora'), numero(r.total, 'registradas no período'),
-      numero(r.respostaMedia == null ? 'sem dados' : `${r.respostaMedia.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`, 'resposta de compras, em horas de expediente'),
+      numero(r.respostaMedia == null ? 'sem dados' : `${r.respostaMedia.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`, 'até informar a previsão, em horas de expediente'),
       numero(r.cancelamentos == null ? 'sem dados' : `${Math.round(100 * r.cancelamentos)}%`, 'das encerradas foram canceladas')),
       barras('Abertas agora, por setor', L.COM_FILA.map(s => [SETORES[s], E.faltas.filter(f => L.setorDe(f) === s).length]), v => v),
       h('div', { class: 'duas' },

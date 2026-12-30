@@ -27,17 +27,23 @@ export const COM_FILA = [...ESTOQUES, 'compras', 'compras_epi', 'atendimento'];
 export const donoDe = (f, setor) => setor === 'compras' ? setorCompras(f) : setor === 'separacao' ? estoqueDe(f) : setor;
 export const setorDe = (f, etapa = f.etapa) => donoDe(f, ETAPAS[etapa]?.setor);
 
+// Etapas em que o produto ainda pode estar para chegar. Informada a previsão, o atendimento fala com o cliente.
+const SEM_CHEGADA = ['previsao', 'cliente', 'chegada', 'envio', 'devolucao'];
+// Se a nota voltou para "Verificar previsão", a data antiga já não vale.
+export const dataPrevista = f => f.etapa === 'previsao' ? null : f.previsao || null;
+
+// todos: qualquer setor pode fazer.
 // recebe: também pode ser feita por quem informa a chegada daquele estoque (marcado no acesso da pessoa).
 export const ACOES = {
   criada:              { feito: 'registrou a falta' },
-  previsao_informada:  { de: 'previsao', para: 'cliente', botao: 'Informar previsão', feito: 'informou a previsão' },
+  previsao_informada:  { de: SEM_CHEGADA, para: 'cliente', todos: true, quando: f => !f.chegouEm && !dataPrevista(f), botao: 'Informar previsão', feito: 'informou a previsão' },
   chegou_antes:        { de: ['previsao', 'cliente'], para: 'cliente', setor: 'separacao', recebe: true, quando: f => !f.chegouEm, botao: 'Produto chegou', feito: 'registrou que o produto chegou antes da resposta do cliente' },
   cliente_aguarda:     { de: 'cliente', quando: f => !f.chegouEm, para: 'chegada', botao: 'Cliente aguarda', feito: 'confirmou que o cliente aguarda' },
   solicitar_envio:     { de: 'cliente', para: 'envio', quando: f => !!f.chegouEm, botao: 'Solicitar envio', feito: 'confirmou com o cliente e solicitou o envio' },
   ja_enviado:          { de: 'cliente', para: 'finalizado', quando: f => !!f.chegouEm, botao: 'Já foi enviado, finalizar', feito: 'informou o cliente e finalizou, porque o pedido já tinha sido enviado' },
   cliente_nao_aguarda: { de: 'cliente', para: 'devolucao', botao: 'Não aguarda', feito: 'informou que o cliente não aguarda' },
   chegou:              { de: 'chegada', para: 'envio', recebe: true, botao: 'Produto chegou', feito: 'registrou a chegada do produto' },
-  previsao_alterada:   { de: 'chegada', para: 'cliente', botao: 'Data mudou', feito: 'mudou a previsão' },
+  previsao_alterada:   { de: SEM_CHEGADA, para: 'cliente', todos: true, quando: f => !f.chegouEm && !!dataPrevista(f), botao: 'Alterar previsão', feito: 'mudou a previsão' },
   chegou_enviado:      { de: 'chegada', para: 'avisar', setor: 'separacao', botao: 'Chegou e foi enviado', feito: 'registrou a chegada e enviou o pedido' },
   enviado:             { de: 'envio', para: 'avisar', botao: 'Pedido enviado', feito: 'enviou o pedido' },
   cliente_avisado:     { de: 'avisar', para: 'finalizado', botao: 'Cliente informado', feito: 'informou o cliente do envio' },
@@ -102,10 +108,20 @@ export function horasUteis(de, ate, exp) {
 }
 
 export function alerta(f, agora, limites, exp) {
-  if (f.etapa === 'chegada') return f.previsao && f.previsao < dataLocal(agora) ? 'vermelho' : '';
+  if (f.etapa === 'chegada') return alertaChegada(f, agora, limites, exp);
   if (!['previsao', 'cliente', 'avisar'].includes(f.etapa)) return '';
   const h = horasUteis(f.etapaDesde, agora, exp);
   return h >= limites.vermelho ? 'vermelho' : h >= limites.amarelo ? 'amarelo' : '';
+}
+
+// Amarelo quando a data está chegando, vermelho quando passou.
+export function alertaChegada(f, agora, limites, exp) {
+  const prevista = dataPrevista(f), hoje = dataLocal(agora);
+  if (!prevista) return '';
+  if (prevista < hoje) return 'vermelho';
+  const d = new Date(prevista + 'T12:00');
+  for (let n = limites.chegada; n > 0;) { d.setDate(d.getDate() - 1); if (exp.dias.includes(d.getDay())) n--; }
+  return dataLocal(d) <= hoje ? 'amarelo' : '';
 }
 
 export function haQuanto(de, agora) {
@@ -130,11 +146,11 @@ export function porMarca(faltas) {
 
 // Marcas aguardadas: a que chega primeiro no topo, sem previsão por último.
 // O que chega primeiro no topo; sem data, no fim.
-export const porPrevisao = faltas => [...faltas].sort((a, b) => (a.previsao || '9999').localeCompare(b.previsao || '9999'));
+export const porPrevisao = faltas => [...faltas].sort((a, b) => (dataPrevista(a) || '9999').localeCompare(dataPrevista(b) || '9999'));
 export function chegadasPorMarca(faltas) {
   return porMarca(faltas).map(x => {
     const g = { ...x, faltas: porPrevisao(x.faltas) };
-    return { ...g, proxima: g.faltas[0].previsao, unidades: g.faltas.reduce((t, f) => t + f.quantidade, 0) };
+    return { ...g, proxima: dataPrevista(g.faltas[0]), unidades: g.faltas.reduce((t, f) => t + f.quantidade, 0) };
   }).sort((a, b) => (a.proxima || '9999').localeCompare(b.proxima || '9999') || a.nome.localeCompare(b.nome));
 }
 

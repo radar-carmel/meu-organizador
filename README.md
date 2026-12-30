@@ -38,11 +38,11 @@ A cada mudança em `faltas/`, rode `npm run versao` em `firebase/testes` antes d
 1. Entre com o e-mail de administração.
 2. **Produtos**: cadastre um a um em "Novo produto" ou importe um CSV com SKU, Nome e Marca (sem custo nem preço). Cada importação soma à lista; nada é apagado. O que a separação digitar à mão aparece ali para você cadastrar com um toque.
    Ainda em **Produtos**, assinale as **Marcas de EPI**: as faltas delas vão para Compras EPI, e as outras para Compras geral.
-3. **Equipe**: crie os acessos. Um por pessoa é melhor, porque o histórico mostra quem fez. Cada estoque tem o seu setor (Separação, Separação ES e Separação SC) e só vê as próprias notas; compras e atendimento veem todas. O atendimento também registra faltas dos estoques ES e SC, e a logística, de todos. Em **Editar**, alguém de compras pode ser marcado para informar a chegada dos produtos de um estoque, com qualquer marca.
+3. **Equipe**: crie os acessos. Um por pessoa é melhor, porque o histórico mostra quem fez. Cada estoque tem o seu setor (Separação, Separação ES e Separação SC) e só vê as próprias notas; compras e atendimento veem todas. O atendimento também registra faltas dos estoques ES e SC, e a logística, de todos. Qualquer setor pode informar ou alterar a previsão de uma nota enquanto o produto não chega. Em **Editar**, alguém de compras pode ser marcado para informar a chegada dos produtos de um estoque, com qualquer marca.
 4. Teste com uma falta de cada tipo, usando dois aparelhos, antes de deixar o grupo.
 
 ## Ajustes
-Em `faltas/config.js`: horas dos alertas e horário de expediente (padrão: segunda a sexta, 8h às 17h30). Só o expediente conta para os alertas.
+Em `faltas/config.js`: horas dos alertas e horário de expediente (padrão: segunda a sexta, 8h às 17h30). Só o expediente conta para os alertas. Ali também se ajusta quantos dias úteis antes a data de chegada fica amarela (padrão: 1); depois da data, ela fica vermelha.
 
 ## Limites
 - Gratuito por dia: 50 mil leituras e 20 mil gravações. Passando disso, o painel para até a cota renovar. O consumo aparece em Firestore > Uso.

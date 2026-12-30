@@ -56,8 +56,6 @@ service cloud.firestore {
       // acao: [setor, etapa de saída, etapa de chegada, campos que pode mudar]
       function passos() {
         return {
-          'previsao_informada':  ['compras', 'previsao', 'cliente', ['previsao', 'primeiraPrevisao', 'respondidaEm']],
-          'previsao_alterada':   ['compras', 'chegada', 'cliente', ['previsao', 'primeiraPrevisao']],
           'chegou':              ['compras', 'chegada', 'envio', ['chegouEm']],
           'chegou_enviado':      ['separacao', 'chegada', 'avisar', ['chegouEm']],
           'chegou_antes':        ['separacao', 'cliente', 'cliente', ['chegouEm']],
@@ -80,11 +78,18 @@ service cloud.firestore {
           || (acao == 'chegou_antes' && o.chegouEm == null && n.chegouEm == request.time)
           || (acao in ['chegou', 'chegou_enviado'] && n.chegouEm == request.time)
           || (acao in ['cliente_avisado', 'devolvido'] && fechou(n))
-          || (acao == 'ja_enviado' && o.chegouEm != null && fechou(n))
-          || (acao in ['previsao_informada', 'previsao_alterada']
-            && dataOuVazio(n.previsao)
-            && n.primeiraPrevisao == (o.primeiraPrevisao != null ? o.primeiraPrevisao : n.previsao)
-            && (acao == 'previsao_alterada' || n.respondidaEm == request.time || (o.respondidaEm != null && n.respondidaEm == o.respondidaEm)));
+          || (acao == 'ja_enviado' && o.chegouEm != null && fechou(n));
+      }
+      // Qualquer setor informa ou altera a previsão enquanto o produto não chega. O atendimento fala com o cliente.
+      function previu(acao, n, o, campos) {
+        return acao in ['previsao_informada', 'previsao_alterada']
+          && o.etapa in ['previsao', 'cliente', 'chegada', 'envio', 'devolucao'] && o.chegouEm == null
+          && n.etapa == 'cliente' && n.etapaDesde == request.time
+          && campos.hasOnly(['versao', 'etapa', 'etapaDesde', 'previsao', 'primeiraPrevisao', 'respondidaEm'])
+          && dataOuVazio(n.previsao)
+          && n.primeiraPrevisao == (o.primeiraPrevisao != null ? o.primeiraPrevisao : n.previsao)
+          && (o.respondidaEm == null ? (n.respondidaEm == request.time || (n.respondidaEm == null && acao == 'previsao_alterada'))
+            : (n.respondidaEm == o.respondidaEm || n.respondidaEm == request.time));
       }
       function mudancaValida() {
         let n = request.resource.data;
@@ -114,6 +119,7 @@ service cloud.firestore {
       function mudancaDeAberta(acao, n, o, p, campos) {
         return (acao == 'compras_trocada' && (p.admin == true || p.setor == setorCompras(o))
             && campos.hasOnly(['versao', 'epi']) && n.epi is bool && n.epi != o.get('epi', false))
+          || previu(acao, n, o, campos)
           || (acao == 'encaminhada' && encaminhou(n, o, p, campos))
           || (acao == 'anulada' && p.admin == true && n.etapa == 'anulada' && n.etapaDesde == request.time
             && campos.hasOnly(['etapa', 'etapaDesde', 'versao', 'aberta', 'fechadaEm']) && fechou(n))

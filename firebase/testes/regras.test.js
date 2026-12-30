@@ -108,10 +108,8 @@ test('criar falta: recusas', async () => {
 });
 
 const PASSOS = [
-  ['com', 'previsao_informada', 'previsao', 'cliente', { ...prev, respondidaEm: agora }],
   ['ate', 'cliente_aguarda', 'cliente', 'chegada', {}],
   ['ate', 'cliente_nao_aguarda', 'cliente', 'devolucao', {}],
-  ['com', 'previsao_alterada', 'chegada', 'cliente', prev],
   ['com', 'chegou', 'chegada', 'envio', { chegouEm: agora }],
   ['sep', 'chegou_enviado', 'chegada', 'avisar', { chegouEm: agora }],
   ['sep', 'chegou_antes', 'previsao', 'cliente', { chegouEm: agora }],
@@ -131,15 +129,26 @@ for (const [dono, acao, de, para, d] of PASSOS) test(`passo ${acao} de ${de}`, a
   await assertSucceeds(passo(dono, acao, de, para, d));
   await assertFails(passo(dono, acao, de, para, d));                             // repetição, versão velha
 });
+test('previsão: todos os setores informam e alteram enquanto o produto não chega', async () => {
+  const d = { ...prev, respondidaEm: agora }, ja = { previsao: '2026-12-20', primeiraPrevisao: '2026-12-20', respondidaEm: passado }, nova = { previsao: '2027-01-10' };
+  for (const u of ['sep', 'ses', 'com', 'epi', 'ate', 'log', 'adm']) { await semear('previsao'); await assertSucceeds(passo(u, 'previsao_informada', 'previsao', 'cliente', d)); await semear('chegada', ja); await assertSucceeds(passo(u, 'previsao_alterada', 'chegada', 'cliente', nova)); }
+  for (const de of ['cliente', 'chegada', 'envio', 'devolucao']) { await semear(de); await assertSucceeds(passo('sep', 'previsao_informada', de, 'cliente', d)); await semear(de, ja); await assertSucceeds(passo('log', 'previsao_alterada', de, 'cliente', nova)); }
+  await semear('previsao'); for (const u of ['ina', 'estranho']) await assertFails(passo(u, 'previsao_informada', 'previsao', 'cliente', d));
+  await assertFails(passo('com', 'previsao_informada', 'previsao', 'cliente', d, null)); await assertFails(passo('com', 'previsao_informada', 'previsao', 'cliente', d, { nome: 'Outro' })); await assertFails(passo('com', 'previsao_informada', 'previsao', 'cliente', prev)); // sem histórico, em nome de outro, sem a hora da resposta
+  for (const x of [{ nota: '9' }, { versao: 3 }, { chegouEm: agora }, { estoque: 'separacao_es' }, { epi: true }, { aberta: false }, { previsao: '30/12/2026' }, { previsao: 7 }, { primeiraPrevisao: '2026-01-01' }, { respondidaEm: passado }, { etapaDesde: passado }]) await assertFails(passo('sep', 'previsao_informada', 'previsao', 'cliente', { ...d, ...x }));
+  for (const para of ['chegada', 'envio', 'previsao', 'finalizado']) await assertFails(passo('sep', 'previsao_informada', 'previsao', para, d));
+  // Depois que o produto chegou, foi enviado ou a nota foi encerrada, não há previsão a informar.
+  for (const [de, x] of [['cliente', { chegouEm: passado }], ['envio', { chegouEm: passado }], ['avisar', {}], ['finalizado', { aberta: false }], ['cancelado', { aberta: false }], ['anulada', { aberta: false }]]) { await semear(de, x); for (const u of ['com', 'adm']) await assertFails(passo(u, 'previsao_informada', de, 'cliente', d)); }
+});
 test('compras: EPI e geral só agem no que é seu, e podem trocar', async () => {
   const d = { ...prev, respondidaEm: agora };
   const trocar = (u, epi, extra, hd) => passo(u, 'compras_trocada', 'previsao', 'previsao', { etapaDesde: passado, epi, ...extra }, hd);
-  await semear('previsao'); await assertFails(passo('epi', 'previsao_informada', 'previsao', 'cliente', d));
+  await semear('previsao');
   for (const u of ['epi', 'sep', 'ate', 'log', 'ina']) await assertFails(trocar(u, true));
   await assertFails(trocar('com', false)); await assertFails(trocar('com', 'sim')); await assertFails(trocar('com', true, { nota: '9' })); await assertFails(trocar('com', true, {}, null));
   await assertSucceeds(trocar('com', true));
   await semear('previsao', { epi: true });
-  await assertFails(passo('com', 'previsao_informada', 'previsao', 'cliente', d)); await assertFails(trocar('com', false));
+  await assertFails(trocar('com', false));
   await assertSucceeds(passo('epi', 'previsao_informada', 'previsao', 'cliente', d));
   await semear('previsao', { epi: true }); await assertSucceeds(trocar('epi', false));
   await semear('chegada', { epi: true }); await assertFails(passo('com', 'chegou', 'chegada', 'envio', { chegouEm: agora }));
@@ -205,9 +214,8 @@ test('compras marcada para receber por um estoque: só informa a chegada, de qua
     await semear(de, x); await assertFails(passo('com', acao, de, para, chegada)); await assertFails(passo('rec', acao, de, para, { ...chegada, quantidade: 9 })); await assertSucceeds(passo('rec', acao, de, para, chegada));
     for (const estoque of ['separacao', 'separacao_sc']) { await semear(de, { epi: true, estoque }); await assertFails(passo('rec', acao, de, para, chegada)); }
   }
-  // O resto continua com o dono: previsão da outra compras, envio da separação.
-  await semear('previsao', x); await assertFails(passo('rec', 'previsao_informada', 'previsao', 'cliente', { ...prev, respondidaEm: agora }));
-  await semear('chegada', x); await assertFails(passo('rec', 'previsao_alterada', 'chegada', 'cliente', prev)); await assertFails(passo('rec', 'chegou_enviado', 'chegada', 'avisar', chegada)); await assertSucceeds(passo('ses', 'chegou_enviado', 'chegada', 'avisar', chegada));
+  // O envio continua com a separação.
+  await semear('chegada', x); await assertFails(passo('rec', 'chegou_enviado', 'chegada', 'avisar', chegada)); await assertSucceeds(passo('ses', 'chegou_enviado', 'chegada', 'avisar', chegada));
   await semear('envio', x); await assertFails(passo('rec', 'enviado', 'envio', 'avisar')); await assertFails(criar('rec', { estoque: 'separacao_es' }));
   const perfil = r => setDoc(doc(como('adm'), 'perfis/novo'), { nome: 'N', setor: 'compras', admin: false, ativo: true, recebe: r });
   for (const r of [[], ['separacao_es'], ['separacao', 'separacao_sc']]) await assertSucceeds(perfil(r)); for (const r of [['compras'], ['separacao_es', 'x'], 'separacao_es', null, 7]) await assertFails(perfil(r));
