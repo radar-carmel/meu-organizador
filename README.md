@@ -34,6 +34,8 @@ O GitHub Pages publica a branch configurada em Settings > Pages. O painel fica n
 
 A cada mudança em `faltas/`, rode `npm run versao` em `firebase/testes` antes de publicar. Isso evita que o navegador misture arquivos velhos e novos, e faz as páginas abertas oferecerem a versão nova.
 
+**Se a publicação travar:** o normal é entrar no ar em poucos minutos. Na aba **Actions** do repositório, um envio parado em "Queued" costuma ser falha do GitHub: confira em https://www.githubstatus.com e espere a falha ser encerrada. Se depois disso ele continuar parado, faça um envio novo para a `main` em vez de repetir o que travou, que pode voltar a ficar preso na fila. Enquanto isso, a versão anterior continua no ar.
+
 ### 5. Começar a usar
 1. Entre com o e-mail de administração.
 2. **Produtos**: cadastre um a um em "Novo produto" ou importe um CSV com SKU, Nome e Marca (sem custo nem preço). Cada importação soma à lista; nada é apagado. O que a separação digitar à mão aparece ali para você cadastrar com um toque.
